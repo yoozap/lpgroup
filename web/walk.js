@@ -1273,7 +1273,7 @@ export function createWalker( opts ) {
 				const ch = Math.cos( B.h ), sh = Math.sin( B.h );
 				// right of heading h is h + 90 degrees in the (mirrored) plan
 				const wx = ch * f - sh * r, wy = sh * f + ch * r;
-				const len = Math.hypot( wx, wy ) || 1, sp = ( I.run ? WALK.RUN : WALK.V ) / len;
+				const len = Math.hypot( wx, wy ) || 1, sp = ( I.run ? WALK.RUN : WALK.V ) * ( I.gain == null ? 1 : I.gain ) / len;
 				tx = wx * sp; ty = wy * sp;
 			}
 			const k = 1 - Math.exp( - dt / ( ( f || r ) ? WALK.TAU_UP : WALK.TAU_DOWN ) );

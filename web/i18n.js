@@ -444,6 +444,9 @@ export const KA = {
 	'Click, then move the mouse to look (Esc frees the cursor) · <b>W A S D</b> to walk · <b>Shift</b> to hurry · on a phone the left thumb walks':
 		'დააწკაპუნეთ და მაუსით მიმოიხედეთ (Esc — კურსორი) · <b>W A S D</b> — სიარული · <b>Shift</b> — აჩქარება · ტელეფონზე მარცხენა თითით დადიხართ',
 
+	'Left stick walks · right stick looks · push to the rim to hurry':
+		'მარცხენა ჯოისტიკი — სიარული · მარჯვენა — მიმოხედვა · ბოლომდე მიწევა — აჩქარება',
+
 	'Pick a flat on the left and its plan, aspect and price appear here. Everything green can be seen on site today.':
 		'აირჩიეთ ბინა მარცხნივ და აქ გამოჩნდება მისი გეგმა, ხედი და ფასი. ყველა მწვანე ბინის ნახვა დღესვე შეგიძლიათ ადგილზე.',
 

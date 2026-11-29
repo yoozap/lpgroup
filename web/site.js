@@ -539,7 +539,59 @@ function heroScene() {
 	 * the flat or office, the room - in Georgian off the plan's own room
 	 * table - and, in a lift, the stops it offers. The page writes it, draws
 	 * the stops as buttons, and hands the scene a canvas for the minimap. */
+	/* A phone or a tablet (an iPad says it is a Mac, but a Mac has no touch
+	 * points): no keys and no mouse, so the walk gets two thumb sticks and
+	 * its hint says so. */
+	const HANDHELD = /Android|iPhone|iPad|iPod/i.test( navigator.userAgent )
+		|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 )
+		|| new URLSearchParams( location.search ).get( 'pads' ) === '1';
+	document.documentElement.classList.toggle( 'touch', HANDHELD );
+	if ( HANDHELD ) { $( '#walkhint' ).remove(); $( '#walkhint-touch' ).id = 'walkhint'; }
 	const wh = $( '#walkhud' ), whHint = $( '#walkhint' );
+	const pads = $( '#walkpads' );
+	/* One stick: the knob follows the thumb to the rim and no further, the
+	 * scene is told where it is (-1..1, right and up positive), and a thumb
+	 * lifted - or lost: a call coming in, the page hidden - is a stick let
+	 * go, so the walk never carries on by itself. */
+	function stick( pad, say ) {
+		const knob = $( 'i', pad );
+		let id = null;
+		const put = ( x, y ) => { knob.style.transform = `translate(${ x * R() }px,${ - y * R() }px)`; say( x, y ); };
+		const R = () => ( pad.clientWidth - knob.offsetWidth ) / 2 + 8;
+		const at = ( e ) => {
+			const b = pad.getBoundingClientRect();
+			let x = ( e.clientX - b.left - b.width / 2 ) / R(), y = - ( e.clientY - b.top - b.height / 2 ) / R();
+			const m = Math.hypot( x, y );
+			if ( m > 1 ) { x /= m; y /= m; }
+			put( x, y );
+		};
+		const drop = ( e ) => {
+			if ( e && e.pointerId !== id ) return;
+			id = null;
+			pad.classList.remove( 'held' );
+			put( 0, 0 );
+		};
+		pad.addEventListener( 'pointerdown', ( e ) => {
+			if ( id !== null ) return;
+			id = e.pointerId;
+			try { pad.setPointerCapture( id ); } catch ( err ) { /* the pointer is already gone */ }
+			pad.classList.add( 'held' );
+			e.preventDefault();
+			at( e );
+		} );
+		pad.addEventListener( 'pointermove', ( e ) => { if ( e.pointerId === id ) at( e ); } );
+		pad.addEventListener( 'pointerup', drop );
+		pad.addEventListener( 'pointercancel', drop );
+		pad.addEventListener( 'lostpointercapture', drop );
+		pad.addEventListener( 'contextmenu', ( e ) => e.preventDefault() );
+		return () => { if ( id !== null ) drop(); };
+	}
+	const lpCall = ( f, x, y ) => { const lp = window.LP; if ( lp && typeof lp[ f ] === 'function' ) lp[ f ]( x, y ); };
+	const padDrops = HANDHELD ? [ stick( $( '#wpad-move' ), ( x, y ) => lpCall( 'walkStick', x, y ) ),
+		stick( $( '#wpad-look' ), ( x, y ) => lpCall( 'walkTurn', x, y ) ) ] : [];
+	const padsDrop = () => { for ( const d of padDrops ) d(); };
+	addEventListener( 'blur', padsDrop );
+	document.addEventListener( 'visibilitychange', () => { if ( document.hidden ) padsDrop(); } );
 	const whStops = $( '#wh-stops' ), whLift = $( '#wh-lift' );
 	let whHinted = false, whStopsKey = '';
 	const levelName = ( d ) => d.level === 'L00' ? t( 'Ground floor' )
@@ -556,6 +608,10 @@ function heroScene() {
 		walkSaid = d;
 		document.body.classList.toggle( 'walking', !! d.on );
 		wh.hidden = ! d.on;
+		if ( HANDHELD ) {
+			if ( pads.hidden === !! d.on ) { pads.hidden = ! d.on; padsDrop(); }
+			if ( window.LP && 'walkPads' in window.LP ) window.LP.walkPads = true;
+		}
 		if ( ! d.on ) { whHint.hidden = true; return; }
 		$( '#wh-level' ).textContent = levelName( d );
 		$( '#wh-flat' ).textContent = d.flat != null ? tf( 'Flat {n}', { n: d.flat } )

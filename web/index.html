@@ -315,6 +315,15 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
     <button class="rout" id="wh-out" type="button">Leave</button>
   </div>
   <p id="walkhint" hidden>Click, then move the mouse to look (Esc frees the cursor) &middot; <b>W A S D</b> to walk &middot; <b>Shift</b> to hurry &middot; on a phone the left thumb walks</p>
+  <!-- A phone or a tablet has no keys and no mouse: two thumb sticks instead,
+       in the foot corners (site.js). The left one walks - push it to the rim
+       to hurry - and the right one turns the head for as long as it is held;
+       a finger dragged across the picture still looks. -->
+  <p id="walkhint-touch" hidden>Left stick walks &middot; right stick looks &middot; push to the rim to hurry</p>
+  <div id="walkpads" hidden>
+    <div class="wpad" id="wpad-move" role="presentation"><i></i></div>
+    <div class="wpad" id="wpad-look" role="presentation"><i></i></div>
+  </div>
 
   <!-- The flat filter sits on the fold: the whole inventory is one slider
        away before the visitor has scrolled anywhere. It drives the same

@@ -252,8 +252,40 @@ const STEP0 = 3;
  * `?tier=low|full` pins it; `window.__device()` says what was decided. */
 const LOW_STEPS = [ 0.44, 0.38, 0.33 ];
 const FLOOR_MISSES = 90;
+/* What this device has already shown us, remembered for three days (as the
+ * Shinwood page does it): a WebGPU start that threw is not tried again -
+ * the next load goes straight to WebGL 2 - and a GPU that was lost under
+ * the running page comes back on the low tier. One automatic reload a
+ * session, so a machine that fails either way is told so and not spun.
+ * `?gl=0` / `?tier=full` overrule a pin, `?pinreset` forgets them. */
+const PIN_DAYS = 3;
+const PIN = ( () => {
+	try {
+		if ( __q.has( 'pinreset' ) ) localStorage.removeItem( 'lp.pin' );
+		const p = JSON.parse( localStorage.getItem( 'lp.pin' ) || 'null' );
+		if ( p && p.until > Date.now() ) return p;
+	} catch ( e ) {}
+	return {};
+} )();
+function pinAndReload( what ) {
+	try {
+		if ( sessionStorage.getItem( 'lp.retried' ) || __q.has( 'nofallback' ) ) return false;
+		sessionStorage.setItem( 'lp.retried', what );
+		localStorage.setItem( 'lp.pin', JSON.stringify( { ...PIN, [ what ]: 1, until: Date.now() + PIN_DAYS * 864e5 } ) );
+	} catch ( e ) { return false; }
+	console.warn( 'device: pinned ' + what + ', reloading' );
+	setTimeout( () => location.reload(), 300 );
+	return true;
+}
+const FORCE_GL = __q.get( 'gl' ) === '1' || ! navigator.gpu || ( !! PIN.gl && __q.get( 'gl' ) !== '0' );
 const DEVICE = { tier: 'full', why: [], backend: '', gpu: '', cores: navigator.hardwareConcurrency || 0,
-	memory: navigator.deviceMemory || 0, rungs: false, pinned: __q.get( 'tier' ) };
+	memory: navigator.deviceMemory || 0, rungs: false, mobile: false, pinned: __q.get( 'tier' ) || ( PIN.low ? 'low' : null ) };
+/* A phone or a tablet, beyond the low tier's rungs: its screen is 3x and
+ * hand-sized, so the frame is asked for at 2x at most (the third is a
+ * megapixel and a half nobody can see at arm's length), and the ladder
+ * starts lower down and climbs on evidence, instead of opening on the
+ * densest frame the page has and falling off it while the visitor watches. */
+const PHONE_PR = 2, PHONE_STEP0 = 5;
 let floorMiss = 0;
 function deviceRungs( why ) {
 	if ( DEVICE.rungs || DEVICE.pinned === 'full' ) return;
@@ -276,8 +308,12 @@ async function deviceLook( forcedGL ) {
 	} catch ( e ) {}
 	if ( DEVICE.memory && DEVICE.memory <= 4 ) why.push( DEVICE.memory + ' GB' );
 	if ( DEVICE.cores && DEVICE.cores <= 4 ) why.push( DEVICE.cores + ' cores' );
-	if ( /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent ) || ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 ) ) why.push( 'mobile' );
-	if ( DEVICE.pinned === 'low' ) why.push( 'pinned' );
+	if ( /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent ) || ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
+		|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 ) ) {
+		why.push( 'mobile' );
+		if ( DEVICE.pinned !== 'full' ) { DEVICE.mobile = true; if ( prStep < PHONE_STEP0 ) prStep = PHONE_STEP0; }
+	}
+	if ( DEVICE.pinned === 'low' ) why.push( PIN.low && ! __q.get( 'tier' ) ? 'lost its GPU before' : 'pinned' );
 	if ( DEVICE.pinned === 'full' ) why.length = 0;
 	if ( why.length ) { DEVICE.tier = 'low'; deviceRungs( why.join( ', ' ) ); }
 }
@@ -289,6 +325,47 @@ function setAoScale( still ) {
 	if ( aoPass ) aoPass.resolutionScale = still ? 1 : AO_MOVE;
 }
 const FRAME_CEIL = + ( new URLSearchParams( location.search ).get( 'ceil' ) ?? 18.5 );
+/* ...at SIXTY. The ceiling above is a 60 Hz interval plus a margin, and the
+ * ladder read every frame over it as a density that does not fit. But a
+ * browser can be handing out frames at 30: Chrome's Energy Saver does it
+ * under 20% of battery, and so does a 30 Hz screen. Then every frame is
+ * 33.3 ms whatever is drawn, no density on the ladder "fits", and the page
+ * fell to its floor and stayed there - the owner's laptop at 16% battery,
+ * 2026-11-30: "terrible quality", on an M4 that draws this frame in 12 ms.
+ *
+ * So the display's own pace is MEASURED, off the frame cost entirely: a
+ * requestAnimationFrame of our own, counting only the intervals in which
+ * the page drew nothing - behind the veil at boot, and every tick of a
+ * still frame after it. A tick with no draw in it cannot be slow because of
+ * the picture, so the quarter-point of those is the display. The ceiling is
+ * that interval with the same 11% over it, never under the 60 Hz one (a
+ * 120 Hz panel is still asked for 60). `?dispiv=` pins it. */
+const DISP_PIN = + ( __q.get( 'dispiv' ) || 0 );
+let dispIv = DISP_PIN, dispCeil = FRAME_CEIL;
+const frameCeil = () => dispCeil;
+{
+	const ring = [];
+	let last = 0, seen = - 1;
+	const tick = ( now ) => {
+		requestAnimationFrame( tick );
+		const r = ( window.__perf && window.__perf.rendered ) || 0;
+		const dt = now - last;
+		last = now;
+		const clean = r === seen && dt > 3 && dt < 120 && document.visibilityState === 'visible';
+		seen = r;
+		if ( ! clean || DISP_PIN ) return;
+		ring.push( dt );
+		if ( ring.length > 40 ) ring.shift();
+		if ( ring.length < 8 ) return;
+		const iv = ring.slice().sort( ( a, b ) => a - b )[ ring.length >> 2 ];
+		dispIv = iv;
+		const ceil = Math.max( FRAME_CEIL, iv * 1.11 );
+		// a real change of pace (60 <-> 30), not jitter: the ladder starts over
+		if ( Math.abs( ceil - dispCeil ) > 0.15 * dispCeil ) { dispCeil = ceil; ladderReset(); }
+	};
+	requestAnimationFrame( tick );
+}
+if ( DISP_PIN ) dispCeil = Math.max( FRAME_CEIL, DISP_PIN * 1.11 );
 /* The shadow map is drawn once and kept, so its resolution costs memory
  * and one frame of boot, not frame time. */
 const SHADOW_PX = + ( new URLSearchParams( location.search ).get( 'shadow' ) || 4096 );
@@ -477,6 +554,8 @@ const inFlat = () => sceneNo === 2 && scene2View === 'plan' && planFocus >= 0;
  * the blend takes to turn over. Two numbers, each learnt where it is
  * spent, and neither ever sees the other's frames. */
 let stillFrames = 0, msPerMpx = 0, msPerMpxFlat = 0;
+let texLimit = 8192;                    // the device's largest texture side, read at init
+const PHONE_SS_MPX = 4;
 const pxCost = () => inFlat() ? msPerMpxFlat : msPerMpx;
 const stillScale = () => {
 	const deep = inFlat();
@@ -487,7 +566,15 @@ const stillScale = () => {
 	const cost = pxCost();
 	const room = cost > 0 ? ceil / cost : SS_MAX_MPX;
 	const budget = deep ? Math.min( FLAT_MAX_MPX, room ) : room;
-	return Math.max( 1, Math.min( cap, Math.sqrt( budget / Math.max( 0.01, px ) ) ) );
+	/* ...and two limits no budget may talk its way past. A phone's 3x screen
+	 * walked into a flat asked for a 4680 x 10128 buffer - the frame is
+	 * cheap in there, so the budget said yes - and the GPU has no texture
+	 * that size: every pass failed and the picture went. So never a side
+	 * over the device's own limit, and never more megapixels than
+	 * SS_MAX_MPX (a phone: PHONE_SS_MPX - memory and heat, not time). */
+	const side = texLimit / ( Math.max( innerWidth, innerHeight ) * basePR );
+	const hard = Math.sqrt( ( DEVICE.mobile ? PHONE_SS_MPX : SS_MAX_MPX ) / Math.max( 0.01, px ) );
+	return Math.max( 1, Math.min( cap, Math.sqrt( budget / Math.max( 0.01, px ) ), side, hard ) );
 };
 
 /* The opening frames are not a parked shot. Nothing has moved yet, so
@@ -617,12 +704,13 @@ function rate() {
 	 * resets a consecutive counter on every other frame, so the ladder sat
 	 * at a density that missed half of its frames and never moved. Half the
 	 * window missing is a miss. */
-	missWin = ( missWin << 1 | ( dt > FRAME_CEIL ? 1 : 0 ) ) & 0xfff;
+	const CEIL = frameCeil();
+	missWin = ( missWin << 1 | ( dt > CEIL ? 1 : 0 ) ) & 0xfff;
 	let missed = 0;
 	for ( let w = missWin; w; w >>= 1 ) missed += w & 1;
 	/* A frame that fits IS one display interval, so these are the clock. */
-	if ( dt <= FRAME_CEIL ) frameIv = frameIv ? frameIv * 0.9 + dt * 0.1 : dt;
-	if ( dt > FRAME_CEIL ) {
+	if ( dt <= CEIL ) frameIv = frameIv ? frameIv * 0.9 + dt * 0.1 : dt;
+	if ( dt > CEIL ) {
 		cleanRun = 0;
 		/* How FAR down, not just down. The frame is fill bound, so its cost
 		 * goes with the pixel count and the pixel count with the square of
@@ -659,7 +747,7 @@ function rate() {
 			 * missing a few frames a second at the edge, which the ladder
 			 * then reads as more evidence, and it walks itself down. The
 			 * overshoot the line below produces is the margin. */
-			const want = STEPS[ prStep ] * Math.sqrt( FRAME_CEIL / dt );
+			const want = STEPS[ prStep ] * Math.sqrt( CEIL / dt );
 			let aim = prStep + 1;
 			while ( aim < STEPS.length - 1 && STEPS[ aim ] > want ) aim ++;
 			/* ...but a miss during the OPENING is not a verdict on the
@@ -761,6 +849,9 @@ const GLB_SPLIT = __q.get( 'glbsplit' ) !== '0';
 
 init().catch( ( e ) => {
 	console.error( e );
+	// a WebGPU start that threw (not a file that did not come): WebGL 2, once
+	const net = e instanceof TypeError && /fetch|network|load/i.test( String( e.message ) );
+	if ( ! net && ! FORCE_GL && pinAndReload( 'gl' ) ) { bootmsg.textContent = 'trying WebGL 2'; return; }
 	bootmsg.textContent = 'could not start';
 	booterr.innerHTML = ( navigator.gpu ? '' :
 		'This page needs <b>WebGPU</b> or <b>WebGL&nbsp;2</b>, and this browser gave it neither. Try a current Chrome, Edge or Safari.<br><br>' )
@@ -769,7 +860,6 @@ init().catch( ( e ) => {
 
 async function init() {
 
-	const FORCE_GL = __q.get( 'gl' ) === '1' || ! navigator.gpu;
 	const looked = deviceLook( FORCE_GL );
 
 	step( 6, 'starting webgpu' );
@@ -786,6 +876,18 @@ async function init() {
 	 * WGSL GENERATION, which is what the boot and the hover's wait are made
 	 * of. See the pre-pass note in the README. */
 	if ( __q.get( 'nolight' ) === '1' ) renderer.lighting.enabled = false;
+	/* The GPU taken away under the page (a phone out of memory, a driver
+	 * reset): the picture is gone for good, so come back lighter rather
+	 * than leave a dead canvas - and on WebGL 2 if the low tier is where it
+	 * was already. */
+	{
+		const lost = renderer.onDeviceLost;
+		renderer.onDeviceLost = function ( info ) {
+			lost.call( this, info );
+			if ( info && info.reason === 'destroyed' ) return;
+			pinAndReload( DEVICE.tier === 'low' && DEVICE.backend === 'webgpu' ? 'gl' : 'low' );
+		};
+	}
 	// render at the reference's own 2048 px width whatever the window size, so
 	// a 3 px window pane survives instead of blurring into the wall
 	renderer.setPixelRatio( Math.min( devicePixelRatio, 2 ) );
@@ -800,12 +902,18 @@ async function init() {
 	/* three falls back by itself too, when there is a `navigator.gpu` and no
 	 * adapter behind it - ask the backend what it turned out to be. */
 	DEVICE.backend = renderer.backend.isWebGLBackend ? 'webgl2' : 'webgpu';
+	try {
+		const dv = renderer.backend.device, gl = renderer.backend.gl;
+		const lim = dv ? dv.limits.maxTextureDimension2D : gl ? gl.getParameter( gl.MAX_TEXTURE_SIZE ) : 0;
+		if ( lim ) texLimit = lim;
+	} catch ( e ) {}
 	if ( DEVICE.backend === 'webgl2' && ! FORCE_GL && DEVICE.pinned !== 'full' ) { DEVICE.tier = 'low'; deviceRungs( 'no WebGPU adapter' ); }
 	if ( DEVICE.backend === 'webgl2' && ! DEVICE.gpu ) try {
 		const gl = renderer.backend.gl, ext = gl && gl.getExtension( 'WEBGL_debug_renderer_info' );
 		if ( ext ) DEVICE.gpu = gl.getParameter( ext.UNMASKED_RENDERER_WEBGL );
 	} catch ( e ) {}
-	window.__device = () => ( { ...DEVICE, why: DEVICE.why.slice(), steps: STEPS.slice() } );
+	window.__device = () => ( { ...DEVICE, why: DEVICE.why.slice(), steps: STEPS.slice(),
+		displayMs: + dispIv.toFixed( 2 ), ceilMs: + dispCeil.toFixed( 2 ) } );
 	console.info( 'device: ' + DEVICE.backend + ', ' + ( DEVICE.gpu || 'gpu unnamed' ) + ', ' + DEVICE.cores + ' cores, '
 		+ ( DEVICE.memory ? DEVICE.memory + ' GB' : 'memory unsaid' ) + ' -> ' + DEVICE.tier
 		+ ( DEVICE.why.length ? ' (' + DEVICE.why.join( '; ' ) + ')' : '' ) );
@@ -4372,6 +4480,13 @@ function lvInstallApi( LP ) {
 		entrance: ( k ) => bwWalk( { portal: /^\d$/.test( String( k ) ) ? 'C' + k : String( k ) }, { from: 'street' } ),
 		walkExit: ( to ) => bwExit( to || null ),
 		liftGo: ( level ) => !! ( bwOn && bwW && bwW.liftGo( level ) && ( invalidate( 2 ), true ) ),
+		/* The page's thumb sticks, each -1..1 with up and right positive:
+		 * `walkStick` is the legs, `walkTurn` the head; `walkPads = true`
+		 * says the page has them on the screen. */
+		walkStick: ( x, y ) => { bwPad.r = + x || 0; bwPad.f = + y || 0; invalidate( 2 ); },
+		walkTurn: ( x, y ) => { bwPad.tx = + x || 0; bwPad.ty = + y || 0; invalidate( 2 ); },
+		set walkPads( v ) { bwPad.on = !! v; if ( bwPad.on ) bwTouch = null; },
+		get walkPads() { return bwPad.on; },
 		get walking() { return bwOn; },
 		get walkState() { return bwOn ? bwS : null; },
 		set walkMap( c ) { bwMapEl = c || null; bwMapCache.clear(); bwMapDraw(); },
@@ -4507,6 +4622,15 @@ let bwHot = null;                  // the street door under the pointer
 let bwPick = null;                 // its hit quads
 let bwLookAt = { yaw: 0, pitch: 0 };
 let bwTouch = null;                // a thumb on the left half of the window
+/* The page's two thumb sticks (site.js, `LP.walkStick` / `LP.walkTurn`), as
+ * the Shinwood page has them: the left one walks - a small dead zone, then
+ * an eased speed, a run at the rim - and the right one turns the head at a
+ * RATE for as long as it is held over. `on`: the page has sticks up, so the
+ * invisible left-half one above stands down and a drag anywhere looks. */
+const bwPad = { on: false, f: 0, r: 0, tx: 0, ty: 0 };
+const BW_PAD_DEAD = 0.1, BW_PAD_RUN = 0.97;
+const BW_PAD_TURN = 130 * Math.PI / 180, BW_PAD_TILT = 80 * Math.PI / 180;   // a second, hard over
+const bwPadCurve = ( m ) => { const t = Math.max( 0, Math.min( 1, ( m - BW_PAD_DEAD ) / ( 1 - BW_PAD_DEAD ) ) ); return t * t * ( 3 - 2 * t ); };
 let bwShown = new Set();           // levels on screen while walking
 const bwOut = new Map();           // node -> level: leaves the engine has open
 let bwSaid = '', bwMapEl = null, bwMapLv = null, bwMapCache = new Map();
@@ -4752,6 +4876,11 @@ function bwStep( dt, f, r, fast, keys ) {
 	 * BW_HOLD_CUE the HUD says it is waiting (`bwTell`). */
 	if ( compiling ) { bwTell(); return true; }
 	const k = ( c ) => keys && keys.has( c ) ? 1 : 0;
+	const padTurn = Math.hypot( bwPad.tx, bwPad.ty );
+	if ( padTurn > BW_PAD_DEAD ) {
+		const g = bwPadCurve( Math.min( 1, padTurn ) ) / padTurn;
+		fly.turn( bwPad.tx * g * BW_PAD_TURN * dt, - bwPad.ty * g * BW_PAD_TILT * dt );
+	}
 	const L = fly.look;
 	const look = { yaw: - ( L.yaw - bwLookAt.yaw ), pitch: L.pitch - bwLookAt.pitch };
 	const I = {
@@ -4760,11 +4889,16 @@ function bwStep( dt, f, r, fast, keys ) {
 		run: fast, look,
 	};
 	if ( bwTouch ) { I.forward = bwTouch.f; I.strafe = bwTouch.r; }
+	const padMove = Math.min( 1, Math.hypot( bwPad.f, bwPad.r ) );
+	if ( padMove > BW_PAD_DEAD ) {
+		I.forward = bwPad.f; I.strafe = bwPad.r;
+		I.gain = bwPadCurve( padMove ); I.run = padMove > BW_PAD_RUN;
+	}
 	const s = bwW.step( dt, I );
 	bwS = s;
 	bwApply( s );
 	if ( fly ) { fly.sync(); bwLookAt = fly.look; }
-	if ( s.moving || look.yaw || look.pitch ) invalidate( 2 );
+	if ( s.moving || look.yaw || look.pitch || padMove > BW_PAD_DEAD || padTurn > BW_PAD_DEAD ) invalidate( 2 );
 	bwTell();
 	bwMapDraw();
 	// out of the street door and on down the pavement: the street's own shot
@@ -5264,6 +5398,7 @@ function bwExit( to = null ) {
 	bwAsk ++;
 	bwEnded = performance.now();
 	bwTouch = null;
+	bwPad.f = bwPad.r = bwPad.tx = bwPad.ty = 0;
 	camera.near = 0.25;
 	camera.updateProjectionMatrix();
 	roomShadowOn = false;
@@ -5467,7 +5602,7 @@ function bwMapDraw( force = false ) {
  * controls see the event, and only while walking. */
 function bwTouchWire( dom ) {
 	dom.addEventListener( 'pointerdown', ( e ) => {
-		if ( ! bwOn || e.pointerType !== 'touch' || e.clientX > innerWidth / 2 ) return;
+		if ( ! bwOn || bwPad.on || e.pointerType !== 'touch' || e.clientX > innerWidth / 2 ) return;
 		bwTouch = { id: e.pointerId, x: e.clientX, y: e.clientY, f: 0, r: 0 };
 		e.stopImmediatePropagation();
 	}, true );
@@ -6359,6 +6494,8 @@ function makeFlyControls( cam, dom, opts = null ) {
 		 * camera's rotation - the walk, which lays a gait's roll and nod
 		 * over it - has to read the two angles the drag is holding. */
 		get look() { return { yaw, pitch }; },
+		// a turn in radians, for a stick that turns at a rate rather than by a drag
+		turn( dyaw, dpitch ) { look( dyaw / LOOK_RATE, dpitch / LOOK_RATE ); },
 		update( dt ) {
 			if ( ! enabled ) return;
 			// a cursor parked at the edge of the window keeps the walk turning
@@ -10518,7 +10655,7 @@ function resize() {
 	// window would quietly ask the GPU to shade twice the frame.
 	const dense = IMG_W / refW;
 	const budget = Math.sqrt( IMG_W * IMG_H * 1.15 / ( w * h ) );
-	basePR = Math.min( 3.0, Math.max( devicePixelRatio, Math.min( dense, budget ) ) );
+	basePR = Math.min( DEVICE.mobile ? PHONE_PR : 3.0, Math.max( devicePixelRatio, Math.min( dense, budget ) ) );
 	renderer.setPixelRatio( currentPR() );
 	renderer.setSize( w, h, false );
 	renderer.domElement.style.width = w + 'px';
