@@ -106,7 +106,35 @@ const __perf = window.__perf = { marks: [], mark( m ) { this.marks.push( [ m, Ma
 	 * with devtools attached - and the one that matters is the one on the
 	 * machine the visitor is using. `localStorage['lp.boot']`. */
 	try { localStorage.setItem( 'lp.boot', JSON.stringify( this.marks ) ); } catch ( e ) {}
+	if ( BOOTLOG ) bootlog();
 } };
+/* `?bootlog`: the same ledger written on the page, for a phone - which has
+ * no console to read it from. Each phase with the seconds it took, then
+ * what the device turned out to be and the density it is drawing at. */
+const BOOTLOG = __q.has( 'bootlog' );
+function bootlog() {
+	let el = document.getElementById( 'bootlog' );
+	if ( ! el ) {
+		el = document.createElement( 'pre' );
+		el.id = 'bootlog';
+		el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:8px 10px;max-width:92vw;'
+			+ 'font:11px/1.45 ui-monospace,Menlo,monospace;color:#fff;background:rgba(0,0,0,.78);white-space:pre-wrap;pointer-events:none';
+		document.body.append( el );
+		setInterval( bootlog, 1000 );
+	}
+	const m = __perf.marks, now = performance.now(), r = __perf.rendered || 0;
+	const fps = bootlog.at ? Math.round( ( r - bootlog.r ) / ( now - bootlog.at ) * 1000 ) : 0;
+	if ( ! bootlog.at || now - bootlog.at > 900 ) { bootlog.at = now; bootlog.r = r; bootlog.fps = fps; }
+	let t = m.map( ( x, i ) => ( ( ( i + 1 < m.length ? m[ i + 1 ][ 1 ] : x[ 1 ] ) - x[ 1 ] ) / 1000 ).toFixed( 1 ).padStart( 5 ) + ' s  ' + x[ 0 ] ).join( '\n' );
+	if ( m.length ) t += '\n' + ( m[ m.length - 1 ][ 1 ] / 1000 ).toFixed( 1 ).padStart( 5 ) + ' s  in all';
+	try {
+		const d = window.__device && window.__device(), q = window.__density && window.__density();
+		if ( d ) t += '\n' + d.backend + ' · ' + ( d.gpu || '?' ) + ' · ' + d.cores + ' cores · ' + ( d.memory || '?' ) + ' GB · ' + d.tier
+			+ '\nscreen ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio + ' · display ' + ( d.displayMs || 0 ).toFixed( 1 ) + ' ms';
+		if ( q ) t += '\ndrawing ' + q.mpx + ' Mpx (pr ' + q.pr + ', rung ' + q.step + ') · ' + ( bootlog.fps || 0 ) + ' fps';
+	} catch ( e ) {}
+	el.textContent = t;
+}
 const step = ( p, m ) => { bootbar.style.width = p + '%'; if ( m ) { bootmsg.textContent = m; __perf.mark( m ); } };
 
 let renderer, scene, camera, controls, pipeline, aoPass, traaNode, clock, fly;
@@ -342,7 +370,15 @@ const FRAME_CEIL = + ( new URLSearchParams( location.search ).get( 'ceil' ) ?? 1
  * 120 Hz panel is still asked for 60). `?dispiv=` pins it. */
 const DISP_PIN = + ( __q.get( 'dispiv' ) || 0 );
 let dispIv = DISP_PIN, dispCeil = FRAME_CEIL;
-const frameCeil = () => dispCeil;
+/* A phone is asked for THIRTY, as the Shinwood page asks its phones. Held to
+ * sixty, a phone's GPU could only afford the bottom of the ladder, and the
+ * owner saw exactly that (2026-11-30): "when I move the camera on the phone
+ * the picture blurs first and then straightens" - the moving frame at a
+ * third of the density, the still one at all of it. Two display intervals
+ * buy about twice the pixels while it moves, and a hand-held screen shows
+ * the density far more than it shows the frame rate. */
+const PHONE_CEIL = + ( __q.get( 'phoneceil' ) || 37 );
+const frameCeil = () => DEVICE.mobile ? Math.max( dispCeil, PHONE_CEIL ) : dispCeil;
 {
 	const ring = [];
 	let last = 0, seen = - 1;
@@ -913,7 +949,7 @@ async function init() {
 		if ( ext ) DEVICE.gpu = gl.getParameter( ext.UNMASKED_RENDERER_WEBGL );
 	} catch ( e ) {}
 	window.__device = () => ( { ...DEVICE, why: DEVICE.why.slice(), steps: STEPS.slice(),
-		displayMs: + dispIv.toFixed( 2 ), ceilMs: + dispCeil.toFixed( 2 ) } );
+		displayMs: + dispIv.toFixed( 2 ), ceilMs: + frameCeil().toFixed( 2 ) } );
 	console.info( 'device: ' + DEVICE.backend + ', ' + ( DEVICE.gpu || 'gpu unnamed' ) + ', ' + DEVICE.cores + ' cores, '
 		+ ( DEVICE.memory ? DEVICE.memory + ' GB' : 'memory unsaid' ) + ' -> ' + DEVICE.tier
 		+ ( DEVICE.why.length ? ' (' + DEVICE.why.join( '; ' ) + ')' : '' ) );
@@ -1101,6 +1137,7 @@ async function init() {
 	buildPlanOverlay();
 
 	// ------------------------------------------------------------- post
+	const lateStreet = streetLateHide();
 	step( 88, 'compiling shaders' );
 	buildPipeline();
 
@@ -1178,6 +1215,7 @@ async function init() {
 		else if ( m ) setTimeout( () => lvOpenFlat( m[ 1 ] ), 400 );
 	}
 	announce( 'ready' );
+	streetLateBring( lateStreet );
 	loadHood();
 	// Everything Scene 2 needs - the show flat's maps and its pipelines - is
 	// fetched and compiled in the background once the street is up.
@@ -1821,6 +1859,53 @@ function hoodWeld( gltf ) {
 	batchInto( gltf.scene, { main: true } );
 	gltf.scene.removeFromParent();         // the husk, now empty of meshes
 	hoodFolded = true;
+}
+/* A phone's first frame, without the third of the street nobody is looking
+ * at yet. Every material in the shot is a shader built on the main thread
+ * and two or three pipelines compiled by the driver before the veil can
+ * lift - about 120 of them, a second on a desktop and most of the wait on a
+ * phone (owner, 2026-11-30: "the loading on the phone is very long").
+ * So the small things stay out of the opening frame there - what stands
+ * behind the shop glass and the flats' windows, the signs, poles and road
+ * paint, the trees and the grass - and come in behind the veil's own fade
+ * the way the neighbourhood does: shown a material at a time, their
+ * pipelines gathered while the frame goes on drawing. The building, the
+ * street and the sky are what the veil lifts on, and nothing is dropped:
+ * a second later the picture is the same one. `?late=0` / `?late=1`. */
+const LATE_STREET = /^(int_|shop_interior$|sign_metal$|pole_metal$|neon_|road_paint$|soil$|grass$|foliage|bark$|canopy_fabric$|glass_blind$)/;
+function streetLateHide() {
+	const on = __q.has( 'late' ) ? __q.get( 'late' ) === '1' : DEVICE.mobile;
+	if ( ! on || ! PIPES || ! EMBED ) return null;
+	const lots = new Map();
+	const seen = ( o ) => { for ( let p = o; p; p = p.parent ) if ( ! p.visible ) return false; return true; };
+	scene.traverse( ( o ) => {
+		if ( ! o.isMesh || ! o.material || ! LATE_STREET.test( o.material.name || '' ) || ! seen( o ) ) return;
+		if ( ! lots.has( o.material ) ) lots.set( o.material, [] );
+		lots.get( o.material ).push( o );
+	} );
+	for ( const list of lots.values() ) for ( const o of list ) o.visible = false;
+	return lots.size ? lots : null;
+}
+function streetLateBring( lots ) {
+	if ( ! lots ) return;
+	const job = lvWarm.then( async () => {
+		const t0 = performance.now();
+		while ( pipeJobs ) await nextFrame();
+		pipesGather();
+		for ( const list of lots.values() ) {
+			for ( const o of list ) o.visible = true;
+			invalidate( 2 );
+			await nextFrame(); await nextFrame();
+		}
+		shadowDirty();
+		invalidate( 2 );
+		await nextFrame(); await nextFrame();
+		await pipesSettled();
+		shadowDirty();
+		invalidate( 4 );
+		console.info( 'street: ' + lots.size + ' late materials in ' + Math.round( performance.now() - t0 ) + ' ms after the veil' );
+	} );
+	lvWarm = job.catch( ( e ) => { console.warn( 'late street', e ); for ( const list of lots.values() ) for ( const o of list ) o.visible = true; invalidate( 2 ); } );
 }
 function loadHood() {
 	if ( ! GLB_SPLIT ) return Promise.resolve( false );
@@ -4629,7 +4714,12 @@ let bwTouch = null;                // a thumb on the left half of the window
  * invisible left-half one above stands down and a drag anywhere looks. */
 const bwPad = { on: false, f: 0, r: 0, tx: 0, ty: 0 };
 const BW_PAD_DEAD = 0.1, BW_PAD_RUN = 0.97;
-const BW_PAD_TURN = 130 * Math.PI / 180, BW_PAD_TILT = 80 * Math.PI / 180;   // a second, hard over
+const BW_PAD_TURN = 110 * Math.PI / 180, BW_PAD_TILT = 60 * Math.PI / 180;   // a second, hard over
+/* The head's own curve, squared: a thumb moved a little turns the view a
+ * little (owner, 2026-12-01: "if I move it slightly the camera must move
+ * slightly") - a quarter of the way out is a few degrees a second, and
+ * only the rim is the full rate. */
+const bwPadTurnCurve = ( m ) => { const t = Math.max( 0, Math.min( 1, ( m - BW_PAD_DEAD ) / ( 1 - BW_PAD_DEAD ) ) ); return t * t; };
 const bwPadCurve = ( m ) => { const t = Math.max( 0, Math.min( 1, ( m - BW_PAD_DEAD ) / ( 1 - BW_PAD_DEAD ) ) ); return t * t * ( 3 - 2 * t ); };
 let bwShown = new Set();           // levels on screen while walking
 const bwOut = new Map();           // node -> level: leaves the engine has open
@@ -4878,7 +4968,7 @@ function bwStep( dt, f, r, fast, keys ) {
 	const k = ( c ) => keys && keys.has( c ) ? 1 : 0;
 	const padTurn = Math.hypot( bwPad.tx, bwPad.ty );
 	if ( padTurn > BW_PAD_DEAD ) {
-		const g = bwPadCurve( Math.min( 1, padTurn ) ) / padTurn;
+		const g = bwPadTurnCurve( Math.min( 1, padTurn ) ) / padTurn;
 		fly.turn( bwPad.tx * g * BW_PAD_TURN * dt, - bwPad.ty * g * BW_PAD_TILT * dt );
 	}
 	const L = fly.look;
@@ -6407,7 +6497,7 @@ function makeFlyControls( cam, dom, opts = null ) {
 	};
 
 	const keys = new Set();
-	let yaw = 0, pitch = 0, dragging = false, px = 0, py = 0;
+	let yaw = 0, pitch = 0, dragging = false, dragId = - 1, px = 0, py = 0;
 	let dolly = 0, enabled = false;
 	const euler = new THREE.Euler( 0, 0, 0, 'YXZ' );
 	const dir = new THREE.Vector3();
@@ -6444,8 +6534,11 @@ function makeFlyControls( cam, dom, opts = null ) {
 		 * dragged across it means - sliding the storey along is - so the
 		 * floor view takes the drag and leaves the keys here. */
 		if ( opts && opts.drag && ! opts.drag() ) return;
-		dragging = true; px = e.clientX; py = e.clientY;
-		dom.setPointerCapture( e.pointerId );
+		/* One finger owns the drag, the newest: a second one landing - the
+		 * other thumb, on a phone - used to be measured from the first
+		 * one's last spot, and the view leapt. */
+		dragging = true; dragId = e.pointerId; px = e.clientX; py = e.clientY;
+		try { dom.setPointerCapture( e.pointerId ); } catch ( err ) { /* the pointer is already gone */ }
 	};
 	const move = ( e ) => {
 		if ( e.pointerType === 'mouse' && freeLook() && ! dragging ) {
@@ -6455,11 +6548,12 @@ function makeFlyControls( cam, dom, opts = null ) {
 			return;
 		}
 		hoverX = - 1;
-		if ( ! dragging ) return;
+		if ( ! dragging || e.pointerId !== dragId ) return;
 		look( e.clientX - px, e.clientY - py );
 		px = e.clientX; py = e.clientY;
 	};
 	const up = ( e ) => {
+		if ( dragging && e.pointerId !== dragId ) return;
 		dragging = false;
 		if ( dom.hasPointerCapture && dom.hasPointerCapture( e.pointerId ) )
 			dom.releasePointerCapture( e.pointerId );
@@ -6480,6 +6574,8 @@ function makeFlyControls( cam, dom, opts = null ) {
 	dom.addEventListener( 'pointermove', move );
 	dom.addEventListener( 'pointerleave', () => { hoverX = - 1; } );
 	addEventListener( 'pointerup', up );
+	// a touch the browser takes away (a system gesture, a call) is a drag let go
+	addEventListener( 'pointercancel', up );
 	dom.addEventListener( 'wheel', wheel, { passive: false } );
 	addEventListener( 'keydown', kd );
 	addEventListener( 'keyup', ku );

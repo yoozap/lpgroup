@@ -13,7 +13,8 @@
  *  page degrades to a plain site if WebGPU is missing.
  * ===================================================================== */
 
-import { SITE, STATS, FLATS, TYPES, SHOW, ISSUES, flatByN, SHOW_BLOCKS } from './content.js';
+import { SITE, STATS, FLATS, TYPES, SHOW, ISSUES, flatByN, SHOW_BLOCKS, applyInventory } from './content.js';
+import { loadInventory, sendLead } from './api.js';
 import { applyLang, applyHead, applyTitleFont, startLang, keepLang, lang, t, tf }
 	from './i18n.js';
 
@@ -122,7 +123,8 @@ const FACTS = {
 	floors: SITE.floors,
 	flats: STATS.flats,
 	// availability is not in the plans: a placeholder until the sales office's list
-	available: { ph: true, v: STATS.available },
+	// has arrived (`inventory()`), the live count from then on
+	get available() { return LIVE ? STATS.available : { ph: true, v: STATS.available }; },
 	parkingUnder: num( SITE.parkingUnder ),
 	parkingOut: num( SITE.parkingOut ),
 	commercialArea: num( Math.round( SITE.commercialArea ) ),
@@ -138,6 +140,8 @@ const FACTS = {
 	get tourPrice() { return { ph: true, v: money( SCENE.showFlat().price ) }; },
 };
 
+let LIVE = false;                          // prices and statuses are the sales office's own
+
 function fill() {
 	if ( new URLSearchParams( location.search ).has( 'ph' ) ) document.body.classList.add( 'ph' );
 	for ( const n of $$( '[data-v]' ) ) {
@@ -149,7 +153,7 @@ function fill() {
 		else if ( how === 'mailto' ) n.href = 'mailto:' + v;
 		else if ( how === 'href' ) n.href = v;
 		if ( ! how || how === 'tel' || how === 'mailto' ) n.textContent = t( v );
-		if ( isPh( raw ) ) n.dataset.ph = '1';
+		if ( isPh( raw ) ) n.dataset.ph = '1'; else delete n.dataset.ph;
 	}
 	$( '#year' ).textContent = new Date().getFullYear();
 }
@@ -572,7 +576,9 @@ function heroScene() {
 			put( 0, 0 );
 		};
 		pad.addEventListener( 'pointerdown', ( e ) => {
-			if ( id !== null ) return;
+			/* A ring is one thumb wide, so a new touch on it is THE touch:
+			 * if the last one's lift never arrived (a phone drops it now
+			 * and then) the stick used to stay taken and ignore this one. */
 			id = e.pointerId;
 			try { pad.setPointerCapture( id ); } catch ( err ) { /* the pointer is already gone */ }
 			pad.classList.add( 'held' );
@@ -583,6 +589,11 @@ function heroScene() {
 		pad.addEventListener( 'pointerup', drop );
 		pad.addEventListener( 'pointercancel', drop );
 		pad.addEventListener( 'lostpointercapture', drop );
+		/* ...and the touch events say for certain when no thumb is left on
+		 * the ring, whatever became of the pointer's own lift. */
+		const gone = ( e ) => { if ( id !== null && ! e.targetTouches.length ) drop(); };
+		pad.addEventListener( 'touchend', gone );
+		pad.addEventListener( 'touchcancel', gone );
 		pad.addEventListener( 'contextmenu', ( e ) => e.preventDefault() );
 		return () => { if ( id !== null ) drop(); };
 	}
@@ -1350,6 +1361,8 @@ function form() {
 	formOptions();
 	const sel = $( '#l-flat' );
 	const f = $( '#leadform' );
+	const send = $( 'button[type="submit"]', f );
+	let busy = false;
 	const bad = ( id, msg ) => {
 		$( '#' + id ).setAttribute( 'aria-invalid', String( !! msg ) );
 		$( `.err[data-for="${ id }"]` ).textContent = msg || '';
@@ -1362,13 +1375,19 @@ function form() {
 		const okName = bad( 'l-name', name.length < 2 ? t( 'Please tell us your name.' ) : '' );
 		const okPhone = bad( 'l-phone',
 			phone.replace( /\D/g, '' ).length < 9 ? t( 'A phone number we can call back on.' ) : '' );
-		if ( ! okName || ! okPhone ) return;
-		// There is no back end here: the enquiry is handed to whatever the
-		// sales office uses. Point this at the CRM, a form endpoint or a
-		// webhook and the rest of the page needs no change.
-		console.info( 'enquiry', { name, phone, flat: sel.value || null } );
-		f.classList.add( 'off' );
-		$( '#done' ).classList.add( 'on' );
+		if ( ! okName || ! okPhone || busy ) return;
+		// The enquiry goes to the sales office's panel (api.js). The thanks
+		// are shown only once it has been taken: a visitor who is told "we
+		// will call you" must be in somebody's list.
+		busy = true; send.disabled = true;
+		$( '.err[data-for="l-send"]' ).textContent = '';
+		sendLead( { name, phone, flat: sel.value || null, lang: lang() } ).then( () => {
+			f.classList.add( 'off' );
+			$( '#done' ).classList.add( 'on' );
+		} ).catch( () => {
+			$( '.err[data-for="l-send"]' ).textContent =
+				tf( 'We could not send this. Please try again, or call {phone}.', { phone: val( SITE.phone ) } );
+		} ).finally( () => { busy = false; send.disabled = false; } );
 	} );
 	[ 'l-name', 'l-phone' ].forEach( id =>
 		$( '#' + id ).addEventListener( 'input', () => bad( id, '' ) ) );
@@ -1448,6 +1467,20 @@ function language() {
 	setLang( startLang(), false );
 }
 
+/* The sales office's prices and statuses, laid over the placeholders the
+ * page was drawn with. The page never waits for them: it is whole without
+ * them, and takes them the moment they come. */
+function inventory() {
+	loadInventory().then( ( rows ) => {
+		if ( ! rows ) return;
+		LIVE = true;
+		if ( ! applyInventory( rows ) ) return fill();
+		fill();
+		redraw();
+		applyTitleFont();
+	} );
+}
+
 /* FIRST, before anything has written to the document. The dictionary is
  * keyed on index.html's own markup, and `fill()` stamps `data-ph="1"`
  * onto every fact that is still a guess - which changes that markup, so a
@@ -1464,6 +1497,7 @@ prices();
 calculator();
 gallery();
 form();
+inventory();
 deepLink();
 reveal();
 // ...and the capitals over the parts the page has just built for itself

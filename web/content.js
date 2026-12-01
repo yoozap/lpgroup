@@ -208,7 +208,7 @@ export const TYPES = TYPE_DEF.map( ( t ) => {
 } );
 
 /* the page quotes these rather than carrying its own copies */
-export const STATS = {
+const count = () => ( {
 	flats: FLATS.length,
 	available: FLATS.filter( f => f.status === 'available' ).length,
 	from: TYPES.map( t => {
@@ -217,4 +217,24 @@ export const STATS = {
 			from: live.length ? Math.min( ...live ) : Math.min( ...FLATS.filter( f => f.type === t.key ).map( f => f.price ) ),
 			left: FLATS.filter( f => f.type === t.key && f.status === 'available' ).length };
 	} ),
-};
+} );
+export const STATS = count();
+
+/* The sales office's list, when it arrives (api.js): [{ n, price, status }].
+ * Each flat it names takes its price and its status from it and stops being
+ * a placeholder; the counts above are taken again. FLATS and STATS are
+ * changed in place, so whoever imported them is holding the live ones.
+ * Returns how many flats it changed - nothing changed, nothing to redraw. */
+export function applyInventory( rows ) {
+	let changed = 0;
+	for ( const r of rows || [] ) {
+		const f = flatByN( r.n );
+		if ( ! f ) continue;
+		const price = Number.isFinite( r.price ) && r.price > 0 ? r.price : f.price;
+		const status = r.status || f.status;
+		if ( price !== f.price || status !== f.status ) changed ++;
+		f.price = price; f.status = status; f.ph = false;
+	}
+	if ( changed ) Object.assign( STATS, count() );
+	return changed;
+}

@@ -382,6 +382,7 @@ export const KA = {
 	'Not decided yet': 'ჯერ არ გადამიწყვეტია',
 	'Please tell us your name.': 'გთხოვთ, მიუთითოთ სახელი.',
 	'A phone number we can call back on.': 'ტელეფონის ნომერი, რომელზეც დაგირეკავთ.',
+	'We could not send this. Please try again, or call {phone}.': 'გაგზავნა ვერ მოხერხდა. გთხოვთ, სცადოთ ხელახლა ან დაგვირეკოთ: {phone}.',
 
 	/* the flat card's own rows, and the three statuses */
 	'Available': 'თავისუფალი',

@@ -34,6 +34,23 @@ Rebuild the model after editing anything under `blender/`:
 # (--out <path> to render elsewhere, --noexport to skip the GLB)
 ```
 
+## Prices, statuses and enquiries: the Flats Control Panel
+
+The page's flats are the plans' (`web/flats.js`); what the sales office changes every day comes from the
+Flats Control Panel (`~/Sites/flats-control-panel`, organization `lpgroup`). `web/api.js` is the only file
+that talks to it:
+
+* **Prices and statuses.** On load the page asks the panel for the building's flats and lays each flat's
+  price and status (free / reserved / sold) over the placeholders of `content.js` (`applyInventory`), then
+  redraws the list, the counts, the "from" prices and the form. Flats are matched by number. If the panel
+  cannot be reached within 6 s the page stays on the placeholders.
+* **Enquiries.** The form posts to the panel (`POST .../leads`: name, phone, language, the flat, the page
+  address, UTM tags). The thanks are shown only after the panel has taken it; otherwise the form says it
+  could not send and gives the phone number.
+* **Address.** `<meta name="lp-api">` in `web/index.html` holds the panel's public API address (Settings ->
+  Site connection in the panel). Left empty, a page opened on localhost uses `http://localhost:8090/...`
+  and a deployed page uses none. **Set it before deploying.**
+
 ## The real building, from the architect's plans
 
 The page used to show a building fitted to one photograph, with one invented

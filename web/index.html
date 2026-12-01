@@ -6,6 +6,9 @@
 <title>LP Group — the building is ready, your flat is waiting</title>
 <meta name="description" content="A finished residential building by LP Group in Rustavi. Choose a flat online, walk through it in 3D, and get the keys right after purchase.">
 <meta name="theme-color" content="#f9f0e7">
+<!-- The sales office's API (Flats Control Panel -> Settings -> Site connection -> Public API address).
+     Empty: this machine's panel when the page is opened locally, otherwise none. See web/api.js. -->
+<meta name="lp-api" content="">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d3559'/%3E%3Cpath d='M8 8v16h7' stroke='%23e5af69' stroke-width='2.6' fill='none' stroke-linecap='square'/%3E%3Cpath d='M18 24V8h4a4 4 0 0 1 0 8h-4' stroke='%23e5af69' stroke-width='2.6' fill='none'/%3E%3C/svg%3E">
 <link rel="preload" href="./fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./fonts/NotoSansGeorgian.woff2" as="font" type="font/woff2" crossorigin>
@@ -25,6 +28,7 @@
 <link rel="modulepreload" href="./materials.js">
 <link rel="modulepreload" href="./site.js">
 <link rel="modulepreload" href="./content.js">
+<link rel="modulepreload" href="./api.js">
 <link rel="modulepreload" href="./flats.js">
 <link rel="modulepreload" href="./i18n.js">
 <link rel="modulepreload" href="./vendor/three-min/build/three.tsl.js">
@@ -637,6 +641,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
           <select id="l-flat" name="flat"></select>
         </div>
         <button class="btn btn--amber" type="submit">Book my viewing</button>
+        <div class="err" data-for="l-send" role="alert"></div>
         <p class="fine"><svg width="15" height="15"><use href="#i-lock"/></svg>We never share your number.</p>
       </form>
       <div class="done" id="done">
