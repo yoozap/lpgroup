@@ -49,7 +49,7 @@ that talks to it:
   could not send and gives the phone number.
 * **Address.** `<meta name="lp-api">` in `web/index.html` holds the panel's public API address (Settings ->
   Site connection in the panel). Left empty, a page opened on localhost uses `http://localhost:8090/...`
-  and a deployed page uses none. **Set it before deploying.**
+  and a deployed page uses none. It is set to the live panel, `https://flats-control-panel.usectl.com`.
 
 ## The real building, from the architect's plans
 
