@@ -111,6 +111,11 @@ const SCENE = {
 };
 function clampFloor( n ) { return n >= 1 && n <= FLOORS ? n : 0; }
 window.LPpage = { SCENE, flatByN };        // for the rigs and the console
+/* Which flats are sold, for the scene (app.js `lvSold`): it does not open a
+ * sold flat. Taken again whenever the sales office's list changes a status. */
+const heroAt = () => { const r = $( '#hero' ).getBoundingClientRect(); return { left: Math.round( r.left ), top: Math.round( r.top ) }; };
+const tellSold = () => { window.LPsold = new Set( FLATS.filter( f => f.status === 'sold' ).map( f => f.n ) ); };
+tellSold();
 
 /* ------------------------------------------------------------- the facts
  * Every `data-v="key"` in the markup is filled from here, so a phone
@@ -449,6 +454,9 @@ function heroScene() {
 	addEventListener( 'lp:planbadge', ( e ) => {
 		const list = e.detail.badges || [];
 		const lv = !! e.detail.level;
+		/* The scene speaks in the window's pixels and these boxes are laid
+		 * over the hero, which scrolls: the same point, from the hero's corner. */
+		const O = heroAt();
 		while ( badges.length < list.length ) {
 			const b = el( 'div', 'pbadge' );
 			b.innerHTML = `<span class="pb"><em></em><b></b><i>m<sup>2</sup></i></span>`;
@@ -460,7 +468,11 @@ function heroScene() {
 			const b = badges[ i ];
 			if ( p ) {
 				const f = SCENE.flatOf( p );
-				const v = f ? m2( f.areaTotal ) : p.area != null ? m2( p.area ) : String( SCENE.showFlat().areaTotal );
+				/* A sold flat's badge says so in place of its area: it is the
+				 * answer to a click that opens nothing. */
+				const gone = !! f && f.status === 'sold';
+				const v = gone ? t( 'Sold' ) : f ? m2( f.areaTotal ) : p.area != null ? m2( p.area ) : String( SCENE.showFlat().areaTotal );
+				b.toggleAttribute( 'data-sold', gone );
 				const bb = b.querySelector( 'b' );
 				if ( bb.textContent !== v ) bb.textContent = v;
 				const no = p.n != null ? String( p.n ) : p.office != null ? t( 'Office' ) + ' ' + p.office : '';
@@ -475,7 +487,7 @@ function heroScene() {
 			/* The position is written here and the fade is CSS's, which is
 			 * why they sit on two elements: this one is rewritten on every
 			 * frame of a drag and must not be eased. */
-			b.style.transform = `translate3d(${ p.x }px, ${ p.y }px, 0) translate(-50%, -50%)`;
+			b.style.transform = `translate3d(${ p.x - O.left }px, ${ p.y - O.top }px, 0) translate(-50%, -50%)`;
 			b.toggleAttribute( 'data-off', ! p.on );
 		}
 		/* The three entrances, named at their cores: C1 is entrance 1. */
@@ -498,7 +510,7 @@ function heroScene() {
 				if ( b.textContent !== txt ) b.textContent = txt;
 				b.dataset.k = p.k;
 				b.title = t( 'Walk in' );
-				b.style.transform = `translate3d(${ p.x }px, ${ p.y }px, 0) translate(-50%, -50%)`;
+				b.style.transform = `translate3d(${ p.x - O.left }px, ${ p.y - O.top }px, 0) translate(-50%, -50%)`;
 				b.toggleAttribute( 'data-off', ! p.on );
 			} );
 		}
@@ -533,6 +545,7 @@ function heroScene() {
 			dotBox.append( b );
 			dots.push( b );
 		}
+		const O = heroAt();
 		for ( let i = 0; i < dots.length; i ++ ) {
 			const p = list[ i ], b = dots[ i ];
 			if ( ! p ) { b.hidden = true; continue; }
@@ -550,7 +563,7 @@ function heroScene() {
 			/* No -50% here: the button is a point and the dot and the name
 			 * are hung off it, so a name opening does not shift the dot it
 			 * belongs to. */
-			b.style.transform = `translate3d(${ p.x }px, ${ p.y }px, 0)`;
+			b.style.transform = `translate3d(${ p.x - O.left }px, ${ p.y - O.top }px, 0)`;
 			b.toggleAttribute( 'data-off', ! p.on );
 			/* A name opens to the right of its dot, and off the right-hand
 			 * third of the window it opens to the left instead - a flat is
@@ -822,6 +835,9 @@ function tellInset( on ) {
 	if ( shut ) gutter = Math.max( 26, Math.round( gutter / 3 ) );
 	const left = rail ? Math.round( rail.getBoundingClientRect().right ) + gutter : 0;
 	window.LP.setInset( on && wide ? left : 0 );
+	/* Every line below is measured from the CANVAS's top, not the window's:
+	 * the canvas scrolls with the page, so the two only agree at the top. */
+	const stage = $( '#stage' ).getBoundingClientRect();
 	/* ...and the line the cards start on, which the scene lays the top edge
 	 * of the storey against. The FIRST CARD, not the rail: the rail's own
 	 * line of counts is type over the clear strip above the plan, and lining
@@ -830,7 +846,7 @@ function tellInset( on ) {
 	const card = rail && rail.querySelector( '.tcard, .fpanel' );
 	if ( window.LP.setTop ) {
 		let top = 0;
-		if ( on && card && wide ) top = Math.round( card.getBoundingClientRect().top );
+		if ( on && card && wide ) top = Math.round( card.getBoundingClientRect().top - stage.top );
 		/* Narrow, with a flat open, the line is the panel's BOTTOM instead.
 		 * Here the panel lies across the window rather than beside it, and
 		 * one flat's card is tall enough to cover the whole of a shot that
@@ -849,7 +865,7 @@ function tellInset( on ) {
 	if ( window.LP.setFoot ) {
 		const head = rail && rail.querySelector( '.thead' );
 		window.LP.setFoot( on && shut && ! wide && head
-			? Math.max( 0, Math.round( innerHeight - head.getBoundingClientRect().top ) + 10 )
+			? Math.max( 0, Math.round( stage.bottom - head.getBoundingClientRect().top ) + 10 )
 			: 0 );
 	}
 	// ...and not with a flat open: see `lp:planfocus`
@@ -874,7 +890,7 @@ function placeFloorLabel( show, left, rail ) {
 	if ( ! show ) return;
 	const head = rail.querySelector( '.thead' );
 	lab.style.left = left + 'px';
-	lab.style.top = Math.round( head.getBoundingClientRect().top ) + 'px';
+	lab.style.top = Math.round( head.getBoundingClientRect().top - $( '#hero' ).getBoundingClientRect().top ) + 'px';
 }
 
 /* ...and the two arrows on the OTHER END of that same line, hard against the
@@ -898,7 +914,7 @@ function placePager( rail ) {
 		return;
 	}
 	const r = head.getBoundingClientRect();
-	pg.style.top = Math.round( r.top + r.height / 2 - pg.offsetHeight / 2 ) + 'px';
+	pg.style.top = Math.round( r.top - $( '#hero' ).getBoundingClientRect().top + r.height / 2 - pg.offsetHeight / 2 ) + 'px';
 }
 
 /* ------------------------------------------------------------ the type rail
@@ -1319,7 +1335,8 @@ function openFlatCard( f, user = false ) {
 	const notes = ISSUES.filter( i => i.n === f.n );
 	const img = isPh( f.plan ) ? '' : `<figure class="fdimg"><img alt="" loading="lazy" src="${ f.plan }">`
 		+ `<figcaption>${ t( 'This layout, furnished' ) }</figcaption></figure>`;
-	const in3d = SCENE.canOpenFlat()
+	const in3d = f.status === 'sold' ? ''          // a sold flat is not shown round
+		: SCENE.canOpenFlat()
 		? `<button class="btn btn--ghost btn--sm" type="button" data-go="3d">${ t( 'See it in 3D' ) }</button>`
 			+ ( SCENE.canWalk() ? `<button class="btn btn--ghost btn--sm" type="button" data-go="walk">${ t( 'Walk it' ) }</button>` : '' )
 		: ( LP() ? `<button class="btn btn--ghost btn--sm" type="button" data-go="tour">${ t( 'Walk the show flat' ) }</button>` : '' );
@@ -1612,6 +1629,7 @@ function inventory() {
 		if ( ! rows ) return;
 		LIVE = true;
 		if ( ! applyInventory( rows ) ) return fill();
+		tellSold();
 		fill();
 		redraw();
 		applyTitleFont();

@@ -4039,8 +4039,14 @@ function lvOpenLevel( id, flatN = null ) {
  * which may still be on its way - the answer is true as long as the number
  * can be a flat at all, and the page is told through `lp:planfocus` when it
  * is actually open. */
+/* A flat the sales office has sold: the page keeps the list (`LPsold`, the
+ * plans' own numbers) because availability is its business, and the scene
+ * only asks. A sold flat is not opened, lit or walked into - its badge says
+ * why. No list (the render lab) and nothing is sold. */
+const lvSold = ( n ) => !! ( window.LPsold && window.LPsold.has( String( n ) ) );
+const lvShut = ( u ) => !! ( u && ! u.office && lvSold( u.n ) );
 function lvOpenFlat( n ) {
-	if ( n == null || ! frameP ) return false;
+	if ( n == null || ! frameP || lvSold( n ) ) return false;
 	if ( LVL.planReady() && ! LVL.flatByN( n ) ) return false;
 	LVL.planMeta().then( ( pm ) => {
 		lvPM = pm;
@@ -4286,7 +4292,8 @@ function lvUnitUnder( px ) {
 }
 function lvHoverTest() {
 	if ( ! lvDrawOwns() || lvFocusK || roomFocus >= 0 ) return;
-	const k = lvUnitUnder( floorPointer );
+	let k = lvUnitUnder( floorPointer );
+	if ( lvShut( lvUnit( k ) ) ) k = 0;
 	if ( k === lvHotK ) return;
 	lvHotK = k;
 	if ( renderer && EMBED ) renderer.domElement.style.cursor = k ? 'pointer' : 'grab';
@@ -4539,7 +4546,7 @@ function lvInstallApi( LP ) {
 		setScene: ( n, floor, view ) => setScene( n, true, floor || topFloor(), view || 'hero' ),
 		get planSteps() { return 0; },
 		get planFocus() { return lvFocusK ? lvFocusK : - 1; },
-		planFocusTo: ( i ) => { if ( i == null || i < 0 ) lvFocus( null ); else lvFocus( lvUnit( i | 0 ) ); },
+		planFocusTo: ( i ) => { if ( i == null || i < 0 ) lvFocus( null ); else if ( ! lvShut( lvUnit( i | 0 ) ) ) lvFocus( lvUnit( i | 0 ) ); },
 		get room() { return lvRoomOwns() ? roomFocus : - 1; },
 		get rooms() { return lvRooms.map( R => ( { i: R.i, key: R.kind, name: R.name, ka: R.ka } ) ); },
 		roomTo: ( i ) => {
@@ -5723,7 +5730,7 @@ function bwWalkFlat( n ) {
 	return LVL.planMeta().then( async ( pm ) => {
 		lvPM = pm;
 		const u = LVL.flatByN( n );
-		if ( ! u ) return false;
+		if ( ! u || lvSold( u.n ) ) return false;
 		/* The level first - the floor view, the flat lit on it - and then the
 		 * dive in at its door: from the street that is the way the building
 		 * opens, not a camera flying through its roof. */
@@ -6029,6 +6036,7 @@ function initEmbed() {
 		 * under the wall they are facing. */
 		if ( FLAT_GONE && slid <= 5 && ! tweens.length && planDragOwns() && roomFocus < 0 ) {
 			const k = lvUnitUnder( [ e.clientX, e.clientY ] );
+			if ( lvShut( lvUnit( k ) ) ) return;
 			if ( k !== lvFocusK ) lvFocus( lvUnit( k ) );
 			return;
 		}

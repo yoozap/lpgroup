@@ -257,11 +257,13 @@ body.menu .burger span:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
 @media (max-width:620px){ .tel{display:none} .logo .wm small{display:none} }
 
 /* ----------------------------------------------------------------- hero */
-/* One fixed canvas behind the whole document - app.js sizes it to the
-   window. The hero is the stretch of page that lets it through; every
-   section below is opaque and scrolls over it, and once the hero is gone
-   the canvas is hidden outright so it costs nothing to composite. */
-#stage{position:fixed; inset:0; z-index:0; display:grid; place-items:center}
+/* One canvas at the top of the document, under the hero - app.js sizes it
+   to the window. It is part of the page and scrolls away with the hero
+   like a picture would, rather than standing still while the sections
+   slide over it; once the hero is gone it is hidden outright so it costs
+   nothing to composite. A hero taller than the window stands on navy. */
+#stage{position:absolute; inset:0 0 auto; height:100vh; height:100dvh; z-index:0; display:grid; place-items:center}
+main{background:var(--navy-900)}
 #stage.away{visibility:hidden}
 #frame{position:relative; overflow:hidden; touch-action:none}
 #frame canvas{display:block}
@@ -614,6 +616,17 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
 }
 .pbadge i{font-style:normal; font-size:15px; font-weight:600; line-height:1}
 .pbadge i sup{font-size:.62em; vertical-align:.52em; margin-left:.5px}
+/* sold: the word in place of the area, and nothing about it invites a
+   click. Stacked under the number and set small: a studio is sixty pixels
+   wide on the plate and its neighbours are sold too. (`.pbadge.pbadge`: over
+   index.html's compact `data-lv` rules.) */
+.pbadge.pbadge[data-sold] .pb{flex-direction:column; gap:2px; padding:4px 4px 5px; border-radius:9px;
+  background:rgba(var(--navy-rgb),.74); box-shadow:none}
+.pbadge.pbadge[data-sold] b{background:none; padding:0; color:rgba(255,248,239,.72);
+  font-size:8.5px; font-weight:500; letter-spacing:0; text-transform:none}
+.pbadge.pbadge[data-sold] i{display:none}
+.pbadge.pbadge[data-sold] em{padding:0}
+.pbadge:not([data-sold]){z-index:1}
 @media (max-width:760px){
   .pbadge .pb{gap:5px; padding:4px 10px 4px 4px}
   .pbadge b{font-size:13.5px; padding:3px 10px 4px}
