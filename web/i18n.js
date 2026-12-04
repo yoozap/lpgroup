@@ -61,6 +61,7 @@ export const KA = {
 	'No waiting and no construction risk. Choose a flat online, walk through it in 3D, and get the keys right after purchase.':
 		'არც ლოდინი და არც სამშენებლო რისკი. აირჩიეთ ბინა ონლაინ, დაათვალიერეთ 3D-ში და მიიღეთ გასაღები შეძენისთანავე.',
 	'← Back to the street': '← უკან, ქუჩაზე',
+	'← Back to the building': '← უკან, შენობასთან',
 	'← The whole floor': '← უკან, სართულზე',
 	'The show flat · top floor, corner': 'საჩვენებელი ბინა · ბოლო სართული, კუთხის',
 	'Floor<b data-v="tourFloor">12</b>': 'სართული<b data-v="tourFloor"></b>',
@@ -349,6 +350,10 @@ export const KA = {
 	'Licensed developer': 'ლიცენზირებული დეველოპერი',
 	'Notary partner': 'პარტნიორი ნოტარიუსი',
 	'Ask what else is free': 'იკითხეთ, რა არის თავისუფალი',
+	'Reserve': 'დაჯავშნე',
+	'Reserve flat {n}': 'დაჯავშნე ბინა {n}',
+	'This flat is sold': 'ეს ბინა გაყიდულია',
+	'Send': 'გაგზავნა',
 	'{n} months': '{n} თვე',
 	'{down} down, {rest} over {n} months.': '{down} პირველადი შენატანი, დანარჩენი {rest} — {n} თვეში.',
 	'{n} of {all}': '{all}-დან {n}',

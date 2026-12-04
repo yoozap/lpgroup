@@ -127,23 +127,19 @@ export const SITE = {
  *  size or place is invented here.
  *
  *  What the plans do NOT say is the price and whether it is still for
- *  sale. Those stay placeholders, seeded off the flat's own number so the
- *  list is the same on every reload, and every record says so (`ph: true`):
- *  ?ph=1 rings them on the page.
+ *  sale. The price stays a placeholder and every record says so
+ *  (`ph: true`): ?ph=1 rings them on the page.
  * ===================================================================== */
 
 export { BUILDING, ISSUES };
 export const OFFICES = PLAN_OFFICES;
 
-/* a plain 32-bit hash of the flat's number, used as the seed - same flat,
- * same numbers ('47-a' is its own flat and gets its own) */
-const seed = ( s ) => {
-	let h = 2166136261;
-	for ( const c of String( s ) ) h = Math.imul( h ^ c.charCodeAt( 0 ), 16777619 ) >>> 0;
-	h = Math.imul( h ^ ( h >>> 15 ), 2246822519 ) >>> 0;
-	return ( h ^ ( h >>> 13 ) ) >>> 0;
-};
-const rnd = ( s, i ) => ( seed( s + '#' + i ) % 10000 ) / 10000;
+/* What is still for sale, by the plans' numbers: the sales office's sheet of
+ * 2026-12-04, every other flat is sold. The panel's list replaces this when
+ * it arrives (applyInventory); this is what the page shows until then, and
+ * if the panel cannot be reached. */
+const FOR_SALE = new Set( ( '5 12 26 28 30 33 47 47-a 49 51 62 64 70 72 74 74-a 83 89 89-a 91 95 95-a '
+	+ '110 110-a 112 114 116 116-a 125 127 128 131 131-a 133 135 137 137-a 138 149 152 152-a 154 156 159 167' ).split( ' ' ) );
 
 /* `plan` is the sales render of a layout, cropped out of the developer's own
  * poster (web/types/*.webp). Each is ONE real layout: `two.webp` is the
@@ -173,8 +169,7 @@ export const FLATS = PLAN_FLATS.map( ( p ) => {
 	// carry a view premium - the sales office's rule, a placeholder here
 	const lift = 1 + ( fl - 1 ) * 0.0075 + ( fl >= 8 ? 0.03 : 0 );
 	const price = Math.round( p.area.total * t.rate.v * lift / 100 ) * 100;
-	const s = rnd( p.n, 2 );
-	const status = s > 0.78 ? 'available' : s > 0.70 ? 'reserved' : 'sold';
+	const status = FOR_SALE.has( p.n ) ? 'available' : 'sold';
 	const img = realImg( p.area );
 	return {
 		...p,
@@ -189,7 +184,7 @@ export const FLATS = PLAN_FLATS.map( ( p ) => {
 		balcony: p.area.balcony > 0,
 		plan: img || ph( t.img ),
 		price, status,
-		ph: true,                                 // price and status are placeholders
+		ph: true,                                 // the price is a placeholder
 	};
 } );
 

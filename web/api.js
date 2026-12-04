@@ -53,7 +53,7 @@ const UTM = [ 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_conte
 /* Hand an enquiry to the sales office. Resolves with the request's number
  * (LD-XXXXXX) and throws when it was not taken, so the page never thanks a
  * visitor for a message nobody received. */
-export async function sendLead( { name, phone, flat, lang } ) {
+export async function sendLead( { name, phone, flat, lang, note } ) {
 	if ( ! API ) throw new Error( 'no api' );
 	const q = new URLSearchParams( location.search );
 	const body = {
@@ -65,6 +65,7 @@ export async function sendLead( { name, phone, flat, lang } ) {
 		body.message = 'Flat ' + flat;
 		if ( IDS.has( String( flat ) ) ) body.apartment_id = IDS.get( String( flat ) );
 	}
+	else if ( note ) body.message = note;
 	if ( COMPLEX_ID ) body.complex_id = COMPLEX_ID;
 	for ( const k of UTM ) if ( q.get( k ) ) body[ k ] = q.get( k ).slice( 0, 300 );
 	if ( document.referrer ) body.referrer = document.referrer.slice( 0, 2000 );

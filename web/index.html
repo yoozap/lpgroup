@@ -195,6 +195,9 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
     <h1>The building is ready.<br><em>Your flat is waiting.</em></h1>
     <p class="lead">No waiting and no construction risk. Choose a flat online, walk
       through it in 3D, and get the keys right after purchase.</p>
+    <!-- The whole inventory, one click from the fold: it opens as a
+         full-screen popup, with the scene switched off behind it. -->
+    <div class="heroact"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a></div>
     <!-- The building's own street doors: each one walks the visitor up to
          it and in, on foot (app.js "walking the building"). -->
     <p class="walkin">Walk in: <a href="#walk-C1" data-walkin="1">Entrance 1</a> <a href="#walk-C2" data-walkin="2">Entrance 2</a> <a href="#walk-C3" data-walkin="3">Entrance 3</a></p>
@@ -362,28 +365,25 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
   </div>
 </section>
 
-<!-- ======================================================== key numbers -->
-<section id="numbers" class="sec sec--tight sec--navy">
-  <div class="wrap">
-    <div class="nums cells cells-5">
-      <div><div class="k" data-v="floors">9</div><div class="l">Residential floors, over shops and offices</div></div>
-      <div><div class="k" data-v="flats">191</div><div class="l">Flats in two blocks, <span class="hi"><span data-v="available">17</span> still available</span></div></div>
-      <div><div class="k">100<small>%</small></div><div class="l">Built</div></div>
-      <div><div class="k sm">Right after<br>purchase</div><div class="l">Keys</div></div>
-      <div><div class="k"><span data-v="landmarkMin">25</span><small>min</small></div><div class="l">To <span data-v="landmark">Tbilisi</span></div></div>
-    </div>
-  </div>
-</section>
-
 <!-- ============================================================== flats -->
-<!-- The building's real flats, from the architect's plans (web/flats.js).
+<!-- A FULL-SCREEN POPUP over the page, with a route of its own (`/flats`):
+     the hero's button opens it, the scene behind it is switched off while
+     it is open (`body.avail`, site.js `showFlats`), and the bar across its
+     head closes it - the link on the left, the cross on the right.
+     The building's real flats, from the architect's plans (web/flats.js).
      site.js builds the chips, the list and the flat's own card; the
      markup here is only the frame. `#flat-37` opens flat 37. -->
-<section id="flats" class="sec sec--paper" data-rules>
+<section id="flats" class="sec sec--paper" data-rules hidden role="dialog" aria-modal="true" aria-labelledby="flats-hd">
+  <div class="availbar">
+    <a class="availback" data-availclose href="#top">&larr; Back to the building</a>
+    <button class="availx" id="availclose" data-availclose type="button" aria-label="Close">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
+    </button>
+  </div>
   <div class="wrap">
     <div class="sec-head rv">
       <span class="eyebrow">Availability</span>
-      <h2 class="hd">Choose your flat — live availability</h2>
+      <h2 class="hd" id="flats-hd">Choose your flat — live availability</h2>
       <p class="lead"><span data-v="flats">191</span> flats in two blocks with three entrances, on <span data-v="floors">9</span> floors over the shops and offices. Green is available, amber is reserved, grey is sold.</p>
     </div>
     <div class="filters pickfilters" id="pickfilters"></div>
@@ -396,6 +396,19 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
       <aside class="fside" id="fside" aria-live="polite">
         <p class="fdhint">Pick a flat on the left and its plan, aspect and price appear here. Everything green can be seen on site today.</p>
       </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== key numbers -->
+<section id="numbers" class="sec sec--tight sec--navy">
+  <div class="wrap">
+    <div class="nums cells cells-5">
+      <div><div class="k" data-v="floors">9</div><div class="l">Residential floors, over shops and offices</div></div>
+      <div><div class="k" data-v="flats">191</div><div class="l">Flats in two blocks, <span class="hi"><span data-v="available">17</span> still available</span></div></div>
+      <div><div class="k">100<small>%</small></div><div class="l">Built</div></div>
+      <div><div class="k sm">Right after<br>purchase</div><div class="l">Keys</div></div>
+      <div><div class="k"><span data-v="landmarkMin">25</span><small>min</small></div><div class="l">To <span data-v="landmark">Tbilisi</span></div></div>
     </div>
   </div>
 </section>

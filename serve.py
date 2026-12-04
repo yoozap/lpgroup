@@ -41,6 +41,9 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_head(self):
+        # the availability popup's route is the page itself (nginx.conf)
+        if self.path.split('?')[0].split('#')[0] == '/flats':
+            self.path = '/index.html' + self.path[len('/flats'):]
         path = self.translate_path(self.path)
         if (os.path.isfile(path) and path.endswith(ZIP)
                 and 'gzip' in self.headers.get('Accept-Encoding', '')):

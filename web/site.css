@@ -458,6 +458,37 @@ body.floorview .planpager:not([hidden]){display:flex}
 
 body.scene2 #hero .heroline, body.scene2 #hero h1, body.scene2 #hero .lead, body.scene2 #hero .walkin{display:none}
 /* The three street doors, under the lead: a way in on foot. */
+/* The way to the inventory, and the inventory itself: a popup that takes
+   the whole window - over the header too - and scrolls on its own, with the
+   page held still underneath. Its bar stays at the top of it, so the way
+   out is always in reach however far down the list the visitor is. */
+#hero .heroact{margin-top:28px; pointer-events:auto}
+body.scene2 #hero .heroact{display:none}
+html.availlock{overflow:hidden}
+main>section#flats{                  /* (outranks `main>section:not(#hero)`) */
+  position:fixed; inset:0; z-index:60; overflow-y:auto; overscroll-behavior:contain;
+  padding-top:0; scroll-padding-top:var(--head-h);
+}
+#flats>.wrap{padding-top:clamp(28px,4vw,56px)}
+.availbar{
+  position:sticky; top:0; z-index:5; height:var(--head-h);
+  display:flex; align-items:center; justify-content:space-between;
+  padding-inline:var(--page);
+  background:rgba(249,240,231,.93); backdrop-filter:blur(14px) saturate(1.3);
+  -webkit-backdrop-filter:blur(14px) saturate(1.3); border-bottom:1px solid var(--line);
+}
+.availback{
+  font-size:11px; font-weight:700; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--navy); text-decoration:none; border-bottom:1px solid var(--amber); padding-bottom:2px;
+}
+.availback:hover, .availback:focus-visible{color:var(--sand); outline:none}
+.availx{
+  width:40px; height:40px; display:grid; place-items:center; cursor:pointer;
+  background:transparent; color:var(--navy); border:1px solid var(--line);
+  transition:background .2s, color .2s, border-color .2s;
+}
+.availx:hover{background:var(--navy); color:var(--on-navy); border-color:var(--navy)}
+.availx:focus-visible{outline:2px solid var(--amber); outline-offset:2px}
 #hero .walkin{margin-top:16px; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:baseline;
   color:rgba(255,248,239,.72); font-size:12.5px; letter-spacing:.08em; text-transform:uppercase; pointer-events:auto}
 #hero .walkin a{color:#fff8ef; font-weight:700; text-decoration:none; border-bottom:1px solid rgba(229,175,105,.8); padding-bottom:1px}
@@ -1062,12 +1093,24 @@ body.floorview.flatview .planpager{display:none}
 #lightbox img{max-width:100%; max-height:86vh}
 #lightbox .x{position:absolute; top:clamp(12px,2.2vw,26px); right:clamp(12px,2.2vw,26px); width:42px; height:42px; border:1px solid var(--on-navy-line); background:transparent; color:#fff8ef; cursor:pointer; font-size:17px}
 
+/* the request for one flat, over whatever the visitor was looking at */
+#reserve{
+  width:min(440px, calc(100vw - 28px)); max-height:calc(100dvh - 28px); overflow-y:auto;
+  padding:0; border:0; background:#fdf7ee; color:var(--ink);
+}
+#reserve::backdrop{background:rgba(13,27,48,.72)}
+#reserve .x{position:absolute; top:10px; right:10px; width:38px; height:38px; border:0; background:transparent; color:var(--ink-50); cursor:pointer; font-size:16px}
+#reserve h3{font-size:1.2rem; text-transform:uppercase; letter-spacing:.06em; padding-right:34px}
+#reserve .rflat{padding:13px 14px; border:1px solid var(--line); font-weight:600; font-size:14px; line-height:1.45}
+#reserve .rflat.gone{color:var(--ink-50); text-decoration:line-through}
+
 /* ----------------------------------------------------------- developer */
 .logos{display:flex; flex-wrap:wrap; gap:1px; margin-top:38px; background:var(--on-navy-line); border:1px solid var(--on-navy-line)}
 .logos span{
   flex:1 1 180px; background:var(--navy); padding:20px 24px; text-align:center;
   font-size:10.5px; font-weight:600; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy-dim);
 }
+.bigstats, #pricecards{margin-top:clamp(36px,4.5vw,64px)}
 .bigstats .k{font-size:clamp(2.2rem,4vw,3.3rem); font-weight:600; letter-spacing:-.035em; line-height:1; color:var(--amber)}
 .bigstats .l{margin-top:14px; font-size:10.5px; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy-dim)}
 

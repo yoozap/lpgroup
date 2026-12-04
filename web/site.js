@@ -179,6 +179,55 @@ function header() {
 	} ) );
 }
 
+/* ------------------------------------------------------- availability
+ * The picker is a FULL-SCREEN POPUP over the page, opened from the hero.
+ * While it is open the scene is off - the canvas hidden, the rail, the
+ * keys and the hover all stopped (`LP.active`), and since the scene only
+ * draws when something moves it, nothing is drawn - and the page under it
+ * is held where it was, so closing puts the visitor back where they were.
+ * Everything on the page that used to scroll down to the picker opens it
+ * here instead.
+ *
+ * IT HAS A ROUTE: `/flats`. Opening pushes it, so the browser's Back
+ * closes the popup and the address can be sent to somebody; the server
+ * answers `/flats` with this same document (nginx.conf, serve.py). The
+ * route is the page's own folder plus `flats`, with no slash after it -
+ * every asset here is asked for relative to the document. */
+let availOn = false, heroSeen = true;
+const ROOT = location.pathname.replace( /(flats|index\.html)$/, '' );
+const atFlats = () => /\/flats$/.test( location.pathname );
+function sceneLive() {
+	const on = heroSeen && ! availOn;
+	$( '#stage' ).classList.toggle( 'away', ! on );
+	// past the hero the page owns the keyboard and the canvas is
+	// not even composited; coming back, it is owed a frame
+	if ( window.LP ) {
+		window.LP.active = on;
+		if ( on ) window.LP.invalidate( 24 );
+	}
+}
+function showFlats( on = true, route = true ) {
+	if ( on === availOn ) return;
+	availOn = on;
+	const box = $( '#flats' );
+	document.body.classList.toggle( 'avail', on );
+	document.documentElement.classList.toggle( 'availlock', on );
+	box.hidden = ! on;
+	if ( on ) box.scrollTop = 0;
+	sceneLive();
+	const to = $( on ? '#availclose' : '#availopen' );
+	if ( to ) to.focus( { preventScroll: true } );
+	if ( ! route ) return;                           // the address led here
+	if ( on && ! atFlats() )
+		history.pushState( { avail: 1 }, '', ROOT + 'flats' + location.search + location.hash );
+	else if ( ! on && atFlats() ) {
+		// opened from the page: Back is the way out. Arrived on the route:
+		// there is nothing behind it, so the address is put right in place
+		if ( history.state && history.state.avail ) history.back();
+		else history.replaceState( null, '', ROOT + location.search );
+	}
+}
+
 /* ------------------------------------------------------------- the scene
  * The hero is the only stretch of page the canvas shows through. Past it
  * the canvas is hidden outright rather than left to composite behind
@@ -188,26 +237,38 @@ function heroScene() {
 	const stage = $( '#stage' ), hero = $( '#hero' );
 	if ( 'IntersectionObserver' in window ) {
 		new IntersectionObserver( ( es ) => {
-			const on = es[ 0 ].isIntersecting;
-			stage.classList.toggle( 'away', ! on );
-			// past the hero the page owns the keyboard and the canvas is
-			// not even composited; coming back, it is owed a frame
-			if ( window.LP ) {
-				window.LP.active = on;
-				if ( on ) window.LP.invalidate( 24 );
-			}
+			heroSeen = es[ 0 ].isIntersecting;
+			sceneLive();
 		}, { rootMargin: '10% 0px' } ).observe( hero );
 	}
+
+	/* Anything that points at `#flats` opens it - the hero's button, the
+	 * header's link, the footer's. Delegated: the language switch rewrites
+	 * the elements these stand in. */
+	document.addEventListener( 'click', ( e ) => {
+		const a = e.target.closest && e.target.closest( 'a[href="#flats"], [data-availclose]' );
+		if ( ! a ) return;
+		e.preventDefault();
+		showFlats( ! a.hasAttribute( 'data-availclose' ) );
+	} );
+	addEventListener( 'popstate', () => showFlats( atFlats(), false ) );
+	/* A link out of the popup to somewhere else on the page - "ask a
+	 * manager", a flat's "book a viewing" - closes it on the way. */
+	$( '#flats' ).addEventListener( 'click', ( e ) => {
+		const a = e.target.closest( 'a[href^="#"]:not([data-availclose])' );
+		if ( a && a.getAttribute( 'href' ).length > 1 && ! /^#flat-/.test( a.getAttribute( 'href' ) ) ) showFlats( false );
+	} );
+	addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' && availOn ) showFlats( false ); } );
 
 	// the filter band's own button: the controls are in the hero, the grid
 	// they drive is further down
 	$( '#seethem' ).addEventListener( 'click', ( e ) => {
 		e.preventDefault();
-		const sec = $( '#flats' );
-		if ( sec ) sec.scrollIntoView( { behavior: 'smooth' } );
+		showFlats();
 	} );
 
-	const toHero = () => scrollTo( { top: 0, behavior: 'smooth' } );
+	// (back to the scene: the availability, if it is open, gives the hero back)
+	const toHero = () => { showFlats( false ); scrollTo( { top: 0, behavior: 'smooth' } ); };
 	const openTour = ( flat ) => {
 		if ( ! window.LP ) return;
 		toHero();
@@ -284,6 +345,7 @@ function heroScene() {
 	// no WebGPU, no scene: the veil says so and the page carries on
 	addEventListener( 'lp:ready', () => {
 		$( '#hero' ).classList.add( 'live' );
+		sceneLive();
 		// the open flat's card can offer the 3D now that there is a scene to ask
 		if ( openN ) openFlatCard( flatByN( openN ) );
 	} );
@@ -935,8 +997,7 @@ function fillFlatPanel( f ) {
 		</dl>
 		<div class="fpprice" data-ph="1"><b>${ money( f.price ) }</b><span>${ money( f.price / f.areaTotal ) } / m²</span></div>
 		<div class="fpact">
-			<button class="btn btn--amber btn--sm" type="button" data-go="book">${ f.status === 'sold'
-				? t( 'Ask what else is free' ) : t( 'Book a viewing' ) }</button>
+			<button class="btn btn--amber btn--sm" type="button" data-go="book">${ bookLabel( f ) }</button>
 			${ SCENE.canWalk() ? `<button class="btn btn--ghost btn--sm" type="button" data-go="walk">${ t( 'Walk it' ) }</button>` : '' }
 		</div>` );
 	rail.append( panel );
@@ -949,14 +1010,92 @@ function fillFlatPanel( f ) {
 	if ( w ) w.addEventListener( 'click', () => SCENE.walkFlat( f ) );
 }
 
-/* The enquiry, with this flat already chosen in it. Sold flats are not in
- * its list - there is nothing to book - so the field is left on "not
- * decided yet" rather than silently failing to select one nobody can have. */
+/* What a flat's own button offers: a free flat is reserved, a held one can
+ * still be seen, and a sold one is a question about what is left. */
+const bookLabel = ( f ) => t( f.status === 'sold' ? 'Ask what else is free'
+	: f.status === 'available' ? 'Reserve' : 'Book a viewing' );
+
+/* The request for THIS flat, asked for where the flat is: a dialog over
+ * whatever the visitor was looking at, with the flat already written in it,
+ * so all that is left to give is a name and a number. It goes where the
+ * page's own form goes - the sales office's panel (api.js) - and thanks
+ * nobody until it has been taken.
+ *
+ * A native <dialog>: the browser keeps the focus inside it and closes it on
+ * Escape. While it is open no key reaches the page under it, which listens
+ * for Escape (the flats popup) and for the walk's keys - stopped at the
+ * window, because once the form has gone the focus is no longer inside. */
+let RESERVE = null;
 function bookFlat( f ) {
-	const sel = $( '#l-flat' );
-	if ( sel ) sel.value = f && f.status !== 'sold' ? String( f.n ) : '';
-	$( '#contacts' ).scrollIntoView( { behavior: 'smooth' } );
-	setTimeout( () => $( '#l-name' ).focus(), 600 );
+	if ( ! RESERVE ) {
+		RESERVE = el( 'dialog' );
+		RESERVE.id = 'reserve';
+		addEventListener( 'keydown', ( e ) => { if ( RESERVE.open ) e.stopImmediatePropagation(); }, true );
+		RESERVE.addEventListener( 'click', ( e ) => {
+			if ( e.target === RESERVE || e.target.closest( '.x' ) ) RESERVE.close();
+		} );
+		document.body.append( RESERVE );
+	}
+	const d = RESERVE, sold = f.status === 'sold';
+	const line = tf( 'Flat {n} · {label} · {area} m² · {price}',
+		{ n: f.n, label: t( f.label ), area: f.areaTotal, price: money( f.price ) } );
+	d.innerHTML = `<button class="x" type="button" aria-label="${ t( 'Close' ) }">✕</button>
+		<form class="lead-form" novalidate>
+			<h3>${ sold ? t( 'Ask what else is free' ) : tf( 'Reserve flat {n}', { n: f.n } ) }</h3>
+			<div class="f">
+				<label>${ t( sold ? 'This flat is sold' : 'Flat' ) }</label>
+				<div class="rflat${ sold ? ' gone' : '' }" data-ph="1">${ line }</div>
+			</div>
+			<div class="f">
+				<label for="r-name">${ t( 'Name' ) }</label>
+				<input id="r-name" name="name" autocomplete="name" placeholder="${ t( 'Your name' ) }" required>
+				<div class="err" data-for="r-name"></div>
+			</div>
+			<div class="f">
+				<label for="r-phone">${ t( 'Phone' ) }</label>
+				<input id="r-phone" name="phone" type="tel" autocomplete="tel" placeholder="+995 5__ __ __ __" required>
+				<div class="err" data-for="r-phone"></div>
+			</div>
+			<button class="btn btn--amber" type="submit">${ t( sold ? 'Send' : 'Reserve' ) }</button>
+			<div class="err" data-for="r-send" role="alert"></div>
+		</form>
+		<div class="done">
+			<div class="ok"><svg width="30" height="30"><use href="#i-check"/></svg></div>
+			<h3>${ t( 'Thank you!' ) }</h3>
+			<p>${ t( 'We\'ll call you within <span data-v="callbackMinutes">15</span> minutes.' ) }</p>
+		</div>`;
+	fill();
+	const form = $( 'form', d ), send = $( 'button[type="submit"]', d );
+	let busy = false;
+	const bad = ( id, msg ) => {
+		$( '#' + id ).setAttribute( 'aria-invalid', String( !! msg ) );
+		$( `.err[data-for="${ id }"]`, d ).textContent = msg || '';
+		return ! msg;
+	};
+	form.addEventListener( 'submit', ( e ) => {
+		e.preventDefault();
+		const name = $( '#r-name' ).value.trim();
+		const phone = $( '#r-phone' ).value.trim();
+		const okName = bad( 'r-name', name.length < 2 ? t( 'Please tell us your name.' ) : '' );
+		const okPhone = bad( 'r-phone',
+			phone.replace( /\D/g, '' ).length < 9 ? t( 'A phone number we can call back on.' ) : '' );
+		if ( ! okName || ! okPhone || busy ) return;
+		busy = true; send.disabled = true;
+		$( '.err[data-for="r-send"]', d ).textContent = '';
+		// a sold flat cannot be asked for, but the office should know which one was liked
+		sendLead( { name, phone, lang: lang(), flat: sold ? null : f.n,
+			note: 'Asked what is free; liked sold flat ' + f.n } ).then( () => {
+			form.classList.add( 'off' );
+			$( '.done', d ).classList.add( 'on' );
+		} ).catch( () => {
+			$( '.err[data-for="r-send"]', d ).textContent =
+				tf( 'We could not send this. Please try again, or call {phone}.', { phone: val( SITE.phone ) } );
+		} ).finally( () => { busy = false; send.disabled = false; } );
+	} );
+	[ 'r-name', 'r-phone' ].forEach( id =>
+		$( '#' + id ).addEventListener( 'input', () => bad( id, '' ) ) );
+	if ( ! d.open ) d.showModal();
+	$( '#r-name' ).focus();
 }
 
 /* Which way a flat looks, in the page's language: the plan's compass
@@ -980,8 +1119,7 @@ function aspectText( f ) {
  * picker changes. */
 function showType( ty, floor ) {
 	setFilter( { floor: floor ? String( floor ) : 'any', rooms: String( ty.rooms ) } );
-	const sec = $( '#flats' );
-	if ( sec ) sec.scrollIntoView( { behavior: 'smooth', block: 'start' } );
+	showFlats();
 }
 
 /* The card the hero shows once the camera is inside a flat: the flat the
@@ -1202,7 +1340,7 @@ function openFlatCard( f, user = false ) {
 		</dl>
 		<div class="fdprice" data-ph="1"><b>${ money( f.price ) }</b><span>${ money( f.price / f.areaTotal ) } / m²</span></div>
 		<div class="fdact">
-			<button class="btn btn--amber btn--sm" type="button" data-go="book">${ f.status === 'sold' ? t( 'Ask what else is free' ) : t( 'Book a viewing' ) }</button>
+			<button class="btn btn--amber btn--sm" type="button" data-go="book">${ bookLabel( f ) }</button>
 			${ in3d }
 		</div>
 		${ img }
@@ -1210,11 +1348,11 @@ function openFlatCard( f, user = false ) {
 	</div>`;
 	$( '[data-go="book"]', box ).addEventListener( 'click', () => bookFlat( f ) );
 	const go3 = $( '[data-go="3d"]', box );
-	if ( go3 ) go3.addEventListener( 'click', () => { if ( SCENE.openFlat( f ) ) scrollTo( { top: 0, behavior: 'smooth' } ); } );
+	if ( go3 ) go3.addEventListener( 'click', () => { if ( SCENE.openFlat( f ) ) showFlats( false ); } );
 	/* ...and on foot: the level opens and the visitor walks in at the flat's
 	 * own front door. */
 	const goW = $( '[data-go="walk"]', box );
-	if ( goW ) goW.addEventListener( 'click', () => { if ( SCENE.walkFlat( f ) ) scrollTo( { top: 0, behavior: 'smooth' } ); } );
+	if ( goW ) goW.addEventListener( 'click', () => { if ( SCENE.walkFlat( f ) ) showFlats( false ); } );
 	const tour = $( '[data-go="tour"]', box );
 	if ( tour ) tour.addEventListener( 'click', () => window.openTour && window.openTour( SCENE.showFlat() ) );
 	plans().then( ( P ) => {
@@ -1236,7 +1374,7 @@ function deepLink() {
 		// a flat the current filter hides is still opened: the filter is cleared
 		if ( ! passes( f ) ) setFilter( { block: 'any', entrance: 'any', floor: 'any', rooms: 'any', status: 'any', floorFrom: 1, price: Infinity } );
 		openFlatCard( f );
-		if ( scroll ) $( '#flats' ).scrollIntoView();
+		if ( scroll ) showFlats();
 	};
 	addEventListener( 'hashchange', () => go( true ) );
 	go( true );
@@ -1266,8 +1404,7 @@ function prices() {
 		card.addEventListener( 'click', () => {
 			// the price card is a filter: pick the type and jump to the grid
 			setFilter( { rooms: String( ty.rooms ) } );
-			const sec = $( '#flats' );
-			if ( sec ) sec.scrollIntoView( { behavior: 'smooth' } );
+			showFlats();
 		} );
 		box.append( card );
 	}
@@ -1499,6 +1636,7 @@ gallery();
 form();
 inventory();
 deepLink();
+if ( atFlats() ) showFlats( true, false );
 reveal();
 // ...and the capitals over the parts the page has just built for itself
 applyTitleFont();
