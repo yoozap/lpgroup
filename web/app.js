@@ -212,6 +212,28 @@ const vignAmount = uniform( 1.0 );
 const SETTLE = 20;
 let owed = SETTLE;
 const invalidate = ( n = SETTLE ) => { owed = Math.max( owed, n ); };
+/* While the PAGE is being scrolled the scene draws nothing. The canvas
+ * scrolls with the document now, and a frame of the hero is 15-30 ms of
+ * this thread and as much again of the GPU the page is composited on - so
+ * a sweep that kept drawing under a scroll made the scroll stutter. The
+ * canvas keeps its last frame, which is all a picture sliding off the
+ * screen needs; the sweep moves a centimetre in that time and picks up
+ * where it stopped. Not on foot: there the visitor is looking at the scene,
+ * not past it.
+ *
+ * The WHEEL starts the hold as well as the scroll, because the scroll event
+ * is the end of the wait and not the beginning of it: measured
+ * (tools/scrollcost.cjs), a wheel turned over a sweeping hero sat behind
+ * four more frames of the scene before the page moved at all. The
+ * background warms wait it out too (`nextFrame`). */
+const SCROLL_HOLD = 160;
+let scrollHoldUntil = 0;
+if ( EMBED ) {
+	const hold = () => { scrollHoldUntil = performance.now() + SCROLL_HOLD; };
+	addEventListener( 'scroll', hold, { passive: true } );
+	addEventListener( 'wheel', hold, { passive: true, capture: true } );
+}
+const scrollHeld = () => scrollHoldUntil > 0 && ! bwOn && performance.now() < scrollHoldUntil;
 /* ------------------------------------------------------------ moving shot
  * The still frame is the one that gets held against the photograph, so it is
  * drawn at the full density the solved shot asks for. A moving one is not:
@@ -1190,6 +1212,11 @@ async function init() {
 	if ( DEV ) initDev();
 	step( 100, 'ready' );
 	boot.classList.add( 'gone' );
+	/* The page has been showing a still of the hero (site.css `#stage`);
+	 * the canvas comes up over it once the scene can draw that same
+	 * picture - see `openStep`. */
+	if ( OPEN_HOLD ) { openHold = true; openAt = performance.now(); }
+	else stage.classList.add( 'live' );
 	hud.hidden = false;
 	renderer.setAnimationLoop( frame );
 	/* Nothing the opening costs is evidence about how dense this machine can
@@ -1638,7 +1665,11 @@ async function pipesSettled( onProgress = null ) {
 	if ( pipeJobs === jobs ) pipeJobs = null;
 }
 
-const nextFrame = () => new Promise( r => requestAnimationFrame( r ) );
+// ...the next frame that is not under a scroll of the page: see `scrollHeld`
+const nextFrame = () => new Promise( ( r ) => {
+	const go = () => { if ( scrollHeld() ) requestAnimationFrame( go ); else r(); };
+	requestAnimationFrame( go );
+} );
 /* Wait until the GPU has actually done what has been submitted to it. The
  * WebGPU calls a frame makes are forwarded to the GPU process and return
  * before any of it has run, so a pipeline's real compile - tens of ms each,
@@ -5960,6 +5991,9 @@ function lvFurnSync( P ) {
 function initEmbed() {
 
 	controls.enableZoom = false;          // the wheel belongs to the page
+	// ...outright: the controls' own listener may cancel it, which holds every
+	// scroll over the canvas for this thread (see `makeFlyControls`)
+	renderer.domElement.removeEventListener( 'wheel', controls._onMouseWheel );
 	controls.enablePan = false;
 	controls.rotateSpeed = 0.45;
 	controls.enableDamping = true;
@@ -6584,7 +6618,10 @@ function makeFlyControls( cam, dom, opts = null ) {
 	addEventListener( 'pointerup', up );
 	// a touch the browser takes away (a system gesture, a call) is a drag let go
 	addEventListener( 'pointercancel', up );
-	dom.addEventListener( 'wheel', wheel, { passive: false } );
+	/* Not at all where the wheel is the page's: a listener that MAY cancel
+	 * the wheel makes the browser ask this thread before every scroll that
+	 * starts over the canvas, and wait for it. */
+	if ( ! opts || opts.wheel !== false ) dom.addEventListener( 'wheel', wheel, { passive: false } );
 	addEventListener( 'keydown', kd );
 	addEventListener( 'keyup', ku );
 
@@ -7513,6 +7550,7 @@ function railRejoin( to ) {
 
 function railStep( dt ) {
 	if ( ! railOn() || railBusy || sceneNo !== 1 ) return;
+	if ( openHold ) return;                            // the opening still: see `openStep`
 	if ( ! flyAllowed || tweens.length ) return;       // scrolled away, or flying
 	const now = performance.now();
 	if ( now - railTouchAt < RAIL_IDLE ) return;       // the visitor has it
@@ -10820,8 +10858,86 @@ function setRenderScale( full ) {
 	if ( full ) invalidate( SETTLE );    // frames for the full-size resolve
 }
 
+/* The opening: a still, and then the same picture live.
+ *
+ * A refresh used to open on a loading screen and then cut to a scene that
+ * was still arriving - no neighbourhood yet, and at the opening's low
+ * density. It opens on a PICTURE of the hero now (site.css `#stage`), and
+ * the canvas is brought up over it only when it can draw that very picture:
+ *
+ *   - the hero stands at the START of its rail until then (`openHold`), so
+ *     the pose is the same on every visit;
+ *   - the neighbourhood is in, and the shot has stood long enough to be
+ *     drawn at the full still density (`openRipe`);
+ *   - THAT frame is copied off the canvas, in the task that drew it (the
+ *     only moment a WebGPU canvas can be read), and kept as this window's
+ *     still for the next visit - same size, same pose, same density - which
+ *     index.html puts up before anything else has loaded;
+ *   - the canvas fades up over it, and only then does the sweep begin.
+ *
+ * A first visit, or a window of another size, gets the shipped still
+ * instead (tools/poster.cjs, taken at the same moment). A scene that is
+ * not ripe after OPEN_WAIT comes up anyway and keeps nothing. Only the
+ * plain opening is kept - not a page that opened on a flat or with the
+ * popup over it. `?openhold=0` is the old opening, for the rigs that time
+ * the rail from the first frame. */
+const OPEN_HOLD = EMBED && __q.get( 'openhold' ) !== '0';
+const OPEN_WAIT = 12000, OPEN_FADE = 600;
+let openHold = false, openAt = 0, hoodIn = false, hoodAsked = false;
+function openRipe() {
+	return hoodIn && sceneNo === 1 && ! tweens.length && stillNow() && stillFrames > STILL_DWELL + 1;
+}
+/* Each frame of the hold: hear the neighbourhood land, ask for the still
+ * frame once the shot is ripe (nothing else would - a parked scene draws
+ * nothing), and give up waiting after OPEN_WAIT. */
+function openStep() {
+	if ( ! hoodAsked && hoodReady ) {
+		hoodAsked = true;
+		hoodReady.then( () => { hoodIn = true; invalidate( 4 ); }, () => {} );
+	}
+	if ( openRipe() ) invalidate( 2 );
+	else if ( performance.now() - openAt > OPEN_WAIT || sceneNo !== 1 ) openShow( false );
+}
+function openShow( keep ) {
+	if ( ! openHold ) return;
+	openHold = false;
+	stage.classList.add( 'live' );
+	// the sweep waits for the canvas to be up: it starts from the still
+	railHoldUntil = Math.max( railHoldUntil, performance.now() + OPEN_FADE );
+	setTimeout( () => { stage.classList.add( 'shown' ); invalidate( 2 ); }, OPEN_FADE + 50 );
+	if ( ! keep || location.hash || stage.classList.contains( 'away' ) ) return;
+	try {
+		const src = renderer.domElement;
+		const c = document.createElement( 'canvas' );
+		c.width = src.width;
+		c.height = src.height;
+		c.getContext( '2d' ).drawImage( src, 0, 0 );
+		const w = innerWidth, h = innerHeight;
+		const save = () => c.toBlob( ( b ) => {
+			if ( ! b || b.size > 2.5e6 ) return;
+			const fr = new FileReader();
+			fr.onload = () => { try { localStorage.setItem( 'lp:poster', JSON.stringify( { w, h, src: fr.result } ) ); } catch ( e ) {} };
+			fr.readAsDataURL( b );
+		}, 'image/webp', 0.86 );
+		if ( window.requestIdleCallback ) requestIdleCallback( save, { timeout: 5000 } );
+		else setTimeout( save, 2500 );
+	} catch ( e ) { /* a still that could not be taken is only a still not kept */ }
+}
+
 function frame() {
 	const dt = Math.min( clock.getDelta(), 0.05 );
+	if ( openHold ) openStep();
+	if ( scrollHoldUntil && ! bwOn ) {
+		if ( performance.now() < scrollHoldUntil ) return;
+		scrollHoldUntil = 0;
+		invalidate( 2 );
+	}
+	/* ...and nothing at all while the hero is scrolled away or under the
+	 * flats popup: the stage is hidden then (site.js `sceneLive`), and the
+	 * frames a hidden canvas was still owed - the settle after the scroll,
+	 * the supersampled still after that - were drawn for nobody, on the GPU
+	 * the page was scrolling with. They are kept, and drawn on the way back. */
+	if ( EMBED && ! flyAllowed && ! bwOn ) return;
 	if ( controls.enabled ) controls.update();
 	else if ( fly.enabled ) fly.update( dt );
 	railStep( dt );
@@ -10880,6 +10996,7 @@ function frame() {
 	pipeline.render();
 	if ( ADAPT ) rate();
 	__perf.rendered = ( __perf.rendered || 0 ) + 1;
+	if ( openHold && openRipe() ) openShow( true );
 
 	acc += dt; frames ++;
 	if ( acc > 0.5 ) { fpsEl.textContent = ( frames / acc ).toFixed( 0 ) + ' fps'; acc = 0; frames = 0; }

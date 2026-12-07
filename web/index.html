@@ -175,6 +175,19 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 <div id="stage">
   <div id="frame"></div>
 </div>
+<!-- This window's own opening frame, kept by the last visit (app.js
+     `posterTake`), put up before anything else has loaded - so a refresh
+     opens on the picture the scene is about to draw. Any other window gets
+     the shipped still, which is site.css's. -->
+<script>
+( function () {
+	try {
+		var p = JSON.parse( localStorage.getItem( 'lp:poster' ) || 'null' );
+		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3 )
+			document.getElementById( 'stage' ).style.backgroundImage = 'url(' + p.src + ')';
+	} catch ( e ) {}
+} )();
+</script>
 
 <!-- =============================================================== hero -->
 <main id="top">
@@ -188,19 +201,19 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
   </div>
 
   <div class="wrap">
-    <div class="heroline">
+    <div class="heroline intro">
       <span class="eyebrow"><span class="wide">LP Group · </span><span data-v="project">Todria 11</span> · <span data-v="place">Todria, Rustavi</span></span>
       <span class="badge">Ready to move in</span>
     </div>
-    <h1>The building is ready.<br><em>Your flat is waiting.</em></h1>
-    <p class="lead">No waiting and no construction risk. Choose a flat online, walk
+    <h1 class="intro" style="--d:.15s">The building is ready.<br><em>Your flat is waiting.</em></h1>
+    <p class="lead intro" style="--d:.3s">No waiting and no construction risk. Choose a flat online, walk
       through it in 3D, and get the keys right after purchase.</p>
     <!-- The whole inventory, one click from the fold: it opens as a
          full-screen popup, with the scene switched off behind it. -->
-    <div class="heroact"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a></div>
+    <div class="heroact intro" style="--d:.45s"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a></div>
     <!-- The building's own street doors: each one walks the visitor up to
          it and in, on foot (app.js "walking the building"). -->
-    <p class="walkin">Walk in: <a href="#walk-C1" data-walkin="1">Entrance 1</a> <a href="#walk-C2" data-walkin="2">Entrance 2</a> <a href="#walk-C3" data-walkin="3">Entrance 3</a></p>
+    <p class="walkin intro" style="--d:.6s">Walk in: <a href="#walk-C1" data-walkin="1">Entrance 1</a> <a href="#walk-C2" data-walkin="2">Entrance 2</a> <a href="#walk-C3" data-walkin="3">Entrance 3</a></p>
 
     <!-- What is for sale on the storey under the camera. It takes the
          flat card's place in the floor view: the plate fills the display
@@ -403,7 +416,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 <!-- ======================================================== key numbers -->
 <section id="numbers" class="sec sec--tight sec--navy">
   <div class="wrap">
-    <div class="nums cells cells-5">
+    <div class="nums cells cells-5 rv">
       <div><div class="k" data-v="floors">9</div><div class="l">Residential floors, over shops and offices</div></div>
       <div><div class="k" data-v="flats">191</div><div class="l">Flats in two blocks, <span class="hi"><span data-v="available">17</span> still available</span></div></div>
       <div><div class="k">100<small>%</small></div><div class="l">Built</div></div>

@@ -41,8 +41,17 @@ class H(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_head(self):
-        # the availability popup's route is the page itself (nginx.conf)
-        if self.path.split('?')[0].split('#')[0] == '/flats':
+        # the language routes and the availability popup's are the page
+        # itself, and the site's files answer under /ka/ and /en/ too
+        # (nginx.conf)
+        bare = self.path.split('?')[0].split('#')[0]
+        for lang in ('/ka', '/en'):
+            if bare == lang:
+                self.path = '/index.html' + self.path[len(bare):]
+            elif bare.startswith(lang + '/'):
+                self.path = self.path[len(lang):]
+        bare = self.path.split('?')[0].split('#')[0]
+        if bare == '/flats':
             self.path = '/index.html' + self.path[len('/flats'):]
         path = self.translate_path(self.path)
         if (os.path.isfile(path) and path.endswith(ZIP)

@@ -1,7 +1,9 @@
 /* The hero's own first frame, captured with the document hidden, to be shown
- * while the real one is still being compiled: the boot veil's background.
+ * while the real one is still being compiled: the stage's background
+ * (site.css `#stage`). Two are shipped: poster-wide.webp (1920 x 1080) and
+ * poster-tall.webp (`web/poster-tall.webp 780 1560`), for a window on end.
  *
- *   node tools/poster.cjs [out.webp] [w] [h]      (default web/hero-poster.webp)
+ *   node tools/poster.cjs [out.webp] [w] [h] [density]      (default web/poster-wide.webp)
  *
  * Re-run it whenever the model, the look or the hero's opening pose change -
  * the veil cross-fades into the live frame, so a stale poster shows as a
@@ -16,21 +18,24 @@ const W = + ( process.argv[ 3 ] || 1920 ), H = + ( process.argv[ 4 ] || 1080 );
 		args: [ '--enable-unsafe-webgpu', '--use-angle=metal', '--no-first-run',
 			'--window-size=' + W + ',' + H, '--user-data-dir=' + path.join(os.tmpdir(),'lp-poster') ] } );
 	const p = await b.newPage();
-	await p.setViewport( { width: W, height: H, deviceScaleFactor: 1 } );
+	await p.setViewport( { width: W, height: H, deviceScaleFactor: + ( process.argv[ 5 ] || 1 ) } );
 	await p.goto( 'http://127.0.0.1:8777/index.html', { waitUntil: 'domcontentloaded' } );
-	await p.waitForFunction( "document.getElementById('boot').classList.contains('gone')", { timeout: 240000, polling: 100 } );
-	/* The frame the visitor actually gets: the one the veil lifts on. The
-	 * hero is on its rail from that instant, so there is no later moment to
-	 * take this from - waiting for the parked shot to settle gives a sharper
-	 * picture of a pose the page never opens on. The document is hidden the
-	 * moment the veil goes, and the shot taken in the next few frames. */
+	// the moment the page itself takes ITS still: the scene ripe, the rail not yet begun (app.js `openShow`)
+	await p.waitForFunction( "document.getElementById('stage').classList.contains('live')", { timeout: 240000, polling: 30 } );
+	/* The frame the canvas comes up on: the hero at the start of its rail,
+	 * the neighbourhood in, at the still density. The rail waits OPEN_FADE
+	 * after `live`, so the shot is taken inside that. */
 	await p.evaluate( () => {
 		for ( const el of document.body.children )
 			if ( el.id !== 'stage' ) el.style.visibility = 'hidden';
+		// the canvas alone, whole: not the still under it, nor half way up
+		const st = document.createElement( 'style' );
+		st.textContent = '#stage{background:none !important} #frame canvas{opacity:1 !important; transition:none !important}';
+		document.head.append( st );
 		document.documentElement.style.background = '#0d1b30';
 	} );
 	await sleep( 120 );
-	const out = process.argv[ 2 ] || 'web/hero-poster.webp';
+	const out = process.argv[ 2 ] || 'web/poster-wide.webp';
 	const png = out.endsWith( '.webp' ) ? out.replace( /\.webp$/, '.png' ) : out;
 	await p.screenshot( { path: png } );
 	if ( out.endsWith( '.webp' ) ) {

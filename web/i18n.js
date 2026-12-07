@@ -567,12 +567,21 @@ export function applyHead( to ) {
 	if ( meta ) meta.content = src.description;
 }
 
+/* The language the ADDRESS names: `/ka`, `/en`, and the popup's `/ka/flats`.
+ * An address somebody was sent says which language it is to be read in,
+ * so it wins over what this browser chose last time. */
+export const pathLang = () => {
+	const m = /\/(\w\w)(?:\/flats)?$/.exec( location.pathname );
+	return m && LANGS.includes( m[ 1 ] ) ? m[ 1 ] : null;
+};
+
 /* What the visitor last chose, or Georgian - this is a building in
- * Rustavi and its buyers are local. `?lang=en` overrides both, which is
- * what the shot rigs use. */
+ * Rustavi and its buyers are local. The address comes before both, and
+ * `?lang=en` before everything, which is what the shot rigs use. */
 export function startLang() {
 	const q = new URLSearchParams( location.search ).get( 'lang' );
 	if ( LANGS.includes( q ) ) return q;
+	if ( pathLang() ) return pathLang();
 	try {
 		const kept = localStorage.getItem( 'lp:lang' );
 		if ( LANGS.includes( kept ) ) return kept;

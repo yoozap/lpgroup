@@ -15,8 +15,24 @@
 
 import { SITE, STATS, FLATS, TYPES, SHOW, ISSUES, flatByN, SHOW_BLOCKS, applyInventory } from './content.js';
 import { loadInventory, sendLead } from './api.js';
-import { applyLang, applyHead, applyTitleFont, startLang, keepLang, lang, t, tf }
+import { applyLang, applyHead, applyTitleFont, startLang, keepLang, pathLang, lang, t, tf }
 	from './i18n.js';
+
+/* A refresh starts at the top. The browser would otherwise put the page
+ * back where it was scrolled to - half way down, under a hero whose scene
+ * is only then starting to load - or at the section the address names; so
+ * a section's name is taken off the address too (a flat's, `#flat-47`, is
+ * not a place to scroll to and stays). Once, here, and never again later:
+ * a visitor who has already started scrolling is not to be thrown back. */
+if ( 'scrollRestoration' in history ) history.scrollRestoration = 'manual';
+{
+	const nav = performance.getEntriesByType( 'navigation' )[ 0 ];
+	if ( nav && nav.type === 'reload' ) {
+		if ( location.hash && ! /^#flat-/.test( location.hash ) )
+			history.replaceState( history.state, '', location.pathname + location.search );
+		scrollTo( { top: 0, behavior: 'instant' } );
+	}
+}
 
 const $ = ( s, r = document ) => r.querySelector( s );
 const $$ = ( s, r = document ) => [ ...r.querySelectorAll( s ) ];
@@ -195,12 +211,19 @@ function header() {
  *
  * IT HAS A ROUTE: `/flats`. Opening pushes it, so the browser's Back
  * closes the popup and the address can be sent to somebody; the server
- * answers `/flats` with this same document (nginx.conf, serve.py). The
- * route is the page's own folder plus `flats`, with no slash after it -
- * every asset here is asked for relative to the document. */
+ * answers `/flats` with this same document (nginx.conf, serve.py).
+ *
+ * AND SO HAS THE LANGUAGE: `/ka` and `/en`, and the popup under each,
+ * `/ka/flats`. The page writes its language into the address as soon as it
+ * knows it, so what is copied out of the address bar opens in the language
+ * it was read in. Every asset is asked for relative to the document, so
+ * the server answers the site's files under `/ka/` and `/en/` as well. */
 let availOn = false, heroSeen = true;
-const ROOT = location.pathname.replace( /(flats|index\.html)$/, '' );
+const ROOT = location.pathname.replace( /(?:(?:ka|en)(?:\/flats)?|flats|index\.html)$/, '' );
 const atFlats = () => /\/flats$/.test( location.pathname );
+const routeOf = ( flats = atFlats() ) => ROOT + lang() + ( flats ? '/flats' : '' );
+/* `index.html` by name is the rigs' address and is left as it was typed. */
+const routed = () => ! /index\.html$/.test( location.pathname );
 function sceneLive() {
 	const on = heroSeen && ! availOn;
 	$( '#stage' ).classList.toggle( 'away', ! on );
@@ -224,12 +247,12 @@ function showFlats( on = true, route = true ) {
 	if ( to ) to.focus( { preventScroll: true } );
 	if ( ! route ) return;                           // the address led here
 	if ( on && ! atFlats() )
-		history.pushState( { avail: 1 }, '', ROOT + 'flats' + location.search + location.hash );
+		history.pushState( { avail: 1 }, '', ( routed() ? routeOf( true ) : ROOT + 'flats' ) + location.search + location.hash );
 	else if ( ! on && atFlats() ) {
 		// opened from the page: Back is the way out. Arrived on the route:
 		// there is nothing behind it, so the address is put right in place
 		if ( history.state && history.state.avail ) history.back();
-		else history.replaceState( null, '', ROOT + location.search );
+		else history.replaceState( null, '', ( routed() ? routeOf( false ) : ROOT ) + location.search );
 	}
 }
 
@@ -256,7 +279,12 @@ function heroScene() {
 		e.preventDefault();
 		showFlats( ! a.hasAttribute( 'data-availclose' ) );
 	} );
-	addEventListener( 'popstate', () => showFlats( atFlats(), false ) );
+	addEventListener( 'popstate', () => {
+		// Back over a change of language is a change of language
+		const pl = pathLang();
+		if ( pl && pl !== lang() ) setLang( pl, true, false );
+		showFlats( atFlats(), false );
+	} );
 	/* A link out of the popup to somewhere else on the page - "ask a
 	 * manager", a flat's "book a viewing" - closes it on the way. */
 	$( '#flats' ).addEventListener( 'click', ( e ) => {
@@ -1549,17 +1577,56 @@ function form() {
 
 /* ------------------------------------------------------- reveal on scroll */
 function reveal() {
-	if ( ! ( 'IntersectionObserver' in window )
-		|| matchMedia( '(prefers-reduced-motion: reduce)' ).matches ) {
+	const still = matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
+	// the hero's entrance has played: see `.intro` in site.css
+	setTimeout( () => $$( '#hero .intro' ).forEach( n => n.classList.remove( 'intro' ) ), 1900 );
+	if ( ! ( 'IntersectionObserver' in window ) || still ) {
 		$$( '.rv' ).forEach( n => n.classList.add( 'in' ) );
 		return;
 	}
-	const io = new IntersectionObserver( ( es ) => es.forEach( e => {
-		if ( ! e.isIntersecting ) return;
-		e.target.classList.add( 'in' );
-		io.unobserve( e.target );
-	} ), { rootMargin: '0px 0px -8% 0px', threshold: 0.06 } );
+	/* A block is in once a fifth of it is on the screen - or, for one too
+	 * tall for a fifth of it ever to fit, a third of the window's height.
+	 * Blocks that arrive in the same moment follow one another by a tenth
+	 * of a second, and the figures in one count up as it comes. */
+	const io = new IntersectionObserver( ( es ) => {
+		let k = 0;
+		for ( const e of es ) {
+			if ( ! e.isIntersecting ) continue;
+			if ( e.intersectionRatio < 0.2 && e.intersectionRect.height < innerHeight * 0.33 ) continue;
+			e.target.style.setProperty( '--d', Math.min( k ++, 3 ) * 0.1 + 's' );
+			e.target.classList.add( 'in' );
+			$$( '.k', e.target ).forEach( countUp );
+			io.unobserve( e.target );
+		}
+	}, { rootMargin: '0px 0px -40px 0px', threshold: [ 0, 0.1, 0.2, 0.35 ] } );
 	$$( '.rv' ).forEach( n => io.observe( n ) );
+}
+
+/* A figure counts up to itself, once, as its block arrives. The number is
+ * a text node somewhere in the cell (`191`, or the `100` beside its `%`),
+ * and `fill()` may write it again while it is counting - the language, the
+ * sales office's list - so it is looked for afresh on every frame, and a
+ * figure somebody else has changed becomes the one counted to. */
+function countUp( cell ) {
+	const node = () => {
+		const w = document.createTreeWalker( cell, NodeFilter.SHOW_TEXT );
+		for ( let n = w.nextNode(); n; n = w.nextNode() ) if ( /^\s*\d[\d,]*\s*$/.test( n.nodeValue ) ) return n;
+		return null;
+	};
+	const read = ( n ) => + n.nodeValue.replace( /[^\d]/g, '' );
+	let n = node();
+	if ( ! n ) return;
+	let to = read( n ), said = null, t0 = 0;
+	const tick = ( t ) => {
+		n = node();
+		if ( ! n ) return;
+		if ( said != null && n.nodeValue !== said ) to = read( n );      // written over: count to that
+		if ( ! t0 ) t0 = t;
+		const p = Math.min( 1, ( t - t0 ) / 1400 ), e = 1 - Math.pow( 1 - p, 3 );
+		n.nodeValue = said = Math.round( to * e ).toLocaleString( 'en-US' );
+		if ( p < 1 ) requestAnimationFrame( tick );
+	};
+	requestAnimationFrame( tick );
 }
 
 /* The faint six-column rule the page is set against. It is drawn rather
@@ -1583,9 +1650,16 @@ function rules() {
  * Everything the page builds for itself afterwards - the flat cards, the
  * counts, the price rows - goes through `t()` and is capped as it is
  * built, so there is no second pass over the document. */
-function setLang( to, keep = true ) {
+function setLang( to, keep = true, route = true ) {
 	const was = document.documentElement.dataset.lang;
 	applyLang( to );
+	/* The address says the language. A visitor's own switch is a step Back
+	 * can undo; the page settling on a language as it opens is not one. */
+	if ( route && routed() && pathLang() !== lang() ) {
+		const url = routeOf() + location.search + location.hash;
+		if ( was && keep ) history.pushState( history.state, '', url );
+		else history.replaceState( history.state, '', url );
+	}
 	applyHead( to );
 	fill();
 	applyTitleFont();
