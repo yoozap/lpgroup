@@ -1350,7 +1350,10 @@ body.floorview.flatview .planpager{display:none}
    but the still stays up until the canvas can take its place, and for those
    seconds the ring had gone while the picture was still not the scene. It
    turns until the canvas is live. */
-body:has(#booterr:not(:empty)) #stage::after{display:none}
+/* ...or rather until the building answers the pointer, which is sooner: the
+   storeys light on the still itself now (app.js `stillHot`), from the moment
+   the veil goes (owner: "when I can hover, you can take the loader away"). */
+body:has(#boot.gone) #stage::after, body:has(#booterr:not(:empty)) #stage::after{display:none}
 @keyframes bootspin{to{transform:rotate(360deg)}}
 #boot .t, #boot .b{display:none}
 #boot:has(#booterr:not(:empty)){background:var(--navy)}
