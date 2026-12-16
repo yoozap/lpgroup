@@ -336,6 +336,7 @@ const DEVICE = { tier: 'full', why: [], backend: '', gpu: '', cores: navigator.h
  * starts lower down and climbs on evidence, instead of opening on the
  * densest frame the page has and falling off it while the visitor watches. */
 const PHONE_PR = 2, PHONE_STEP0 = 5;
+const PHONE_PREWARM_MS = 4000;       // the storeys start warming this long after the street is up
 /* Known before anything is asked of the GPU - the address is all it takes -
  * because the first files the page fetches already depend on it. */
 const IS_PHONE = DEVICE.pinned !== 'full' && ( __q.get( 'phone' ) === '1' || /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent )
@@ -1445,6 +1446,22 @@ async function init() {
 			 * intent enough; a visitor who never touches it still loads
 			 * nothing. */
 			renderer.domElement.addEventListener( 'pointermove', () => lvPrewarm(), { once: true, passive: true } );
+			/* ...and a phone has no pointer to move. Its first sign of intent
+			 * was the tap that OPENS the storey, so the storey, the cores and
+			 * the furniture were fetched, welded and compiled inside the very
+			 * flight they were for (owner, 2026-12-16: "the animation jams on
+			 * phones when I go into a storey"). There the first touch or
+			 * scroll anywhere on the page is the intent, and a visitor who
+			 * only looks gets it a few seconds after the street is up - warmed
+			 * in the frame (`lvWarmLive`), so the street does not stop for it.
+			 * `?phonewarm=0` is the old wait. */
+			if ( IS_PHONE && __q.get( 'phonewarm' ) !== '0' ) {
+				const go = () => lvPrewarm();
+				const once = { once: true, passive: true };
+				addEventListener( 'touchstart', go, once );
+				addEventListener( 'scroll', go, once );
+				setTimeout( go, PHONE_PREWARM_MS );
+			}
 		}
 	}
 	if ( WARM2 && ! FLAT_GONE ) {
