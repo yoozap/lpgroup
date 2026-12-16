@@ -2705,8 +2705,12 @@ function batchInto( root, only ) {
  * hundred pixels. Every other leaf is dropped and the ones that stay are
  * grown about their own centres by the area that went, so the crown keeps
  * its mass and its baked light. Anything that is not a lone quad (a sprig, a
- * cluster) is left alone. `?leaf=1` keeps them all, `?leaf=0.5` thins a desk. */
-const LEAF_KEEP = __q.has( 'leaf' ) ? + __q.get( 'leaf' ) : IS_PHONE ? 0.5 : 1;
+ * cluster) is left alone. `?leaf=1` keeps them all, `?leaf=0.5` thins a desk.
+ *
+ * ...and where the head could ask for them, the phone is sent files in which
+ * this has already been done (tools/phone_glb.mjs, `window.__glbThin`), so
+ * the leaves that go are never downloaded either; this is then the fallback. */
+const LEAF_KEEP = __q.has( 'leaf' ) ? + __q.get( 'leaf' ) : IS_PHONE && ! window.__glbThin ? 0.5 : 1;
 const IS_LEAF = /^foliage/;
 function thinLeaves( geo, keep ) {
 	const ix = geo.index, P = geo.attributes.position;

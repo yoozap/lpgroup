@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+/* The street and the neighbourhood for a phone: the same files with half the
+ * leaves, web/scene-street.glb -> web/scene-street-m.glb (and -hood).
+ *
+ *     node tools/phone_glb.mjs
+ *
+ * A leaf is a quad of its own that shares no vertex with the next, which is
+ * the one thing Draco cannot make small: the crowns are 1.46 MB of the street
+ * file's 3.7 for 105 k triangles, where the whole building is 1.0 MB for
+ * 420 k. app.js already drops every other leaf on a phone and grows the rest
+ * (`thinLeaves`) - after the phone has downloaded and decoded all of them.
+ * Here the same rule is applied to the file, so the phone never fetches them.
+ * The head asks for the -m files on a phone and tells app.js the thinning is
+ * done (`window.__glbThin`). Everything else - nodes, names, materials, the
+ * other meshes' Draco bits - is what weld_glb.sh wrote.
+ *
+ * Needs the pinned @gltf-transform (the one blender/build.py's weld step
+ * fetches with npx); run again whenever the street files are rebuilt.      */
+import { createRequire } from 'module';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const HERE = path.dirname( path.dirname( fileURLToPath( import.meta.url ) ) );
+const NPX = path.join( os.homedir(), '.npm', '_npx' );
+const home = fs.readdirSync( NPX ).map( d => path.join( NPX, d, 'node_modules' ) )
+	.find( d => fs.existsSync( path.join( d, '@gltf-transform', 'core' ) ) && fs.existsSync( path.join( d, 'draco3dgltf' ) ) );
+if ( ! home ) { console.error( 'no @gltf-transform in the npx cache: run blender/build.py\'s weld step (or npx @gltf-transform/cli@4.5.1) once' ); process.exit( 1 ); }
+const require = createRequire( path.join( home, 'x.js' ) );
+const { NodeIO } = require( '@gltf-transform/core' );
+const { KHRDracoMeshCompression, KHRMaterialsEmissiveStrength } = require( '@gltf-transform/extensions' );
+const draco3d = require( 'draco3dgltf' );
+
+const KEEP = 0.5, IS_LEAF = /^foliage/;
+const BACK_ROW = /^hood_([04]\d|\d[04])_/;
+
+/* app.js `thinLeaves`, on a primitive: every other lone quad goes, the ones
+ * that stay grow about their own centres by the area that went. */
+function thin( prim, doc ) {
+	const ixA = prim.getIndices(), P = prim.getAttribute( 'POSITION' );
+	if ( ! ixA || ! P ) return [ 0, 0 ];
+	const I = ixA.getArray(), nV = P.getCount(), par = new Int32Array( nV );
+	for ( let i = 0; i < nV; i ++ ) par[ i ] = i;
+	const find = ( i ) => { while ( par[ i ] !== i ) i = par[ i ] = par[ par[ i ] ]; return i; };
+	for ( let t = 0; t < I.length; t += 3 ) {
+		const a = find( I[ t ] );
+		par[ find( I[ t + 1 ] ) ] = a; par[ find( I[ t + 2 ] ) ] = a;
+	}
+	const tris = new Int32Array( nV );
+	for ( let t = 0; t < I.length; t += 3 ) tris[ find( I[ t ] ) ] ++;
+	const fate = new Uint8Array( nV );      // 0: untouched, 1: stays and grows, 2: goes
+	let acc = 0;
+	for ( let i = 0; i < nV; i ++ ) if ( par[ i ] === i && tris[ i ] === 2 ) {
+		acc += KEEP;
+		if ( acc >= 1 ) { acc -= 1; fate[ i ] = 1; } else fate[ i ] = 2;
+	}
+	const A = P.getArray().slice(), grow = Math.sqrt( 1 / KEEP );
+	const cx = new Float64Array( nV ), cy = new Float64Array( nV ), cz = new Float64Array( nV ), cn = new Uint32Array( nV );
+	for ( let i = 0; i < nV; i ++ ) {
+		const r = find( i );
+		if ( fate[ r ] !== 1 ) continue;
+		cx[ r ] += A[ i * 3 ]; cy[ r ] += A[ i * 3 + 1 ]; cz[ r ] += A[ i * 3 + 2 ]; cn[ r ] ++;
+	}
+	for ( let i = 0; i < nV; i ++ ) {
+		const r = par[ i ];
+		if ( fate[ r ] !== 1 ) continue;
+		const x = cx[ r ] / cn[ r ], y = cy[ r ] / cn[ r ], z = cz[ r ] / cn[ r ];
+		A[ i * 3 ] = x + ( A[ i * 3 ] - x ) * grow;
+		A[ i * 3 + 1 ] = y + ( A[ i * 3 + 1 ] - y ) * grow;
+		A[ i * 3 + 2 ] = z + ( A[ i * 3 + 2 ] - z ) * grow;
+	}
+	const to = new Int32Array( nV ).fill( - 1 );
+	let n = 0;
+	for ( let i = 0; i < nV; i ++ ) if ( fate[ par[ i ] ] !== 2 ) to[ i ] = n ++;
+	for ( const sem of prim.listSemantics() ) {
+		const at = prim.getAttribute( sem ), k = at.getElementSize();
+		const src = sem === 'POSITION' ? A : at.getArray(), dst = new src.constructor( n * k );
+		for ( let i = 0; i < nV; i ++ ) if ( to[ i ] >= 0 )
+			for ( let j = 0; j < k; j ++ ) dst[ to[ i ] * k + j ] = src[ i * k + j ];
+		// a new accessor: the old one may be shared with a primitive that is not a leaf
+		prim.setAttribute( sem, doc.createAccessor( at.getName() ).setType( at.getType() )
+			.setNormalized( at.getNormalized() ).setArray( dst ) );
+	}
+	const idx = [];
+	for ( let t = 0; t < I.length; t += 3 ) if ( to[ I[ t ] ] >= 0 ) idx.push( to[ I[ t ] ], to[ I[ t + 1 ] ], to[ I[ t + 2 ] ] );
+	prim.setIndices( doc.createAccessor().setType( 'SCALAR' ).setArray( n > 65535 ? new Uint32Array( idx ) : new Uint16Array( idx ) ) );
+	return [ I.length / 3, idx.length / 3 ];
+}
+
+const io = new NodeIO()
+	.registerExtensions( [ KHRDracoMeshCompression, KHRMaterialsEmissiveStrength ] )
+	.registerDependencies( {
+		'draco3d.decoder': await draco3d.createDecoderModule(),
+		'draco3d.encoder': await draco3d.createEncoderModule(),
+	} );
+
+for ( const name of [ 'scene-street', 'scene-hood' ] ) {
+	const src = path.join( HERE, 'web', name + '.glb' ), out = path.join( HERE, 'web', name + '-m.glb' );
+	const doc = await io.read( src );
+	let was = 0, now = 0;
+	const seen = new Set();
+	for ( const mesh of doc.getRoot().listMeshes() ) for ( const prim of mesh.listPrimitives() ) {
+		const m = prim.getMaterial();
+		if ( ! m || ! IS_LEAF.test( m.getName() ) || seen.has( prim ) ) continue;
+		seen.add( prim );
+		const [ a, b ] = thin( prim, doc );
+		was += a; now += b;
+	}
+	/* ...and the neighbourhood without its back row (owner, 2026-12-16: "load
+	 * fewer houses on the phone - take the back strip of the city away"). The
+	 * city is a 5 x 5 grid of blocks round the site, `hood_<i><j>_...`
+	 * (blender/lib_hood.py); the outer ring is 16 of its 24 blocks and two
+	 * thirds of the file's nodes, all of it behind the row that faces the
+	 * building. The phone keeps the eight that face it. */
+	let gone = 0;
+	if ( name === 'scene-hood' ) {
+		for ( const node of doc.getRoot().listNodes() )
+			if ( BACK_ROW.test( node.getName() ) ) { node.dispose(); gone ++; }
+		for ( const mesh of doc.getRoot().listMeshes() )
+			if ( ! mesh.listParents().some( p => p.propertyType === 'Node' ) ) {
+				mesh.listPrimitives().forEach( p => p.dispose() );
+				mesh.dispose();
+			}
+	}
+	// the accessors nothing points at any more
+	for ( const a of doc.getRoot().listAccessors() ) if ( a.listParents().length <= 1 ) a.dispose();
+	// the same bits weld_glb.sh encodes with
+	doc.createExtension( KHRDracoMeshCompression ).setRequired( true ).setEncoderOptions( {
+		method: KHRDracoMeshCompression.EncoderMethod.EDGEBREAKER, encodeSpeed: 3, decodeSpeed: 3,
+		quantizationBits: { POSITION: 14, NORMAL: 10, COLOR: 8, TEX_COORD: 12, GENERIC: 12 } } );
+	await io.write( out, doc );
+	const kb = ( f ) => ( fs.statSync( f ).size / 1024 ).toFixed( 0 );
+	console.log( `${ name }: leaves ${ was } -> ${ now } triangles${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
+}
