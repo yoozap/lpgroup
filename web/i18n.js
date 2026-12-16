@@ -105,6 +105,9 @@ export const KA = {
 	'The building is complete. Visit any day and inspect your flat in person.':
 		'შენობა დასრულებულია. მობრძანდით ნებისმიერ დღეს და ადგილზე დაათვალიერეთ თქვენი ბინა.',
 	'Built to last': 'აშენებული ხანგრძლივად',
+	'Energy-efficient facade': 'ენერგოეფექტური ფასადი',
+	'The facade is insulated with EPS thermal insulation: high-quality insulation, energy efficiency and a comfortable home in every season of the year.':
+		'შენობის ფასადი დათბუნებულია EPS თბოიზოლაციით, რაც უზრუნველყოფს მაღალი ხარისხის თბოიზოლაციას, ენერგოეფექტურობასა და კომფორტულ გარემოს წელიწადის ნებისმიერ სეზონზე.',
 	'<span data-v="frame">Monolithic reinforced-concrete frame</span>, <span data-v="insulation">100&nbsp;mm mineral-wool facade insulation</span>, <span data-v="windows">REHAU double-glazed windows</span>. Quality you can check with your own eyes.':
 		'<span data-v="frame"></span>, <span data-v="insulation"></span>, <span data-v="windows"></span>. ხარისხი, რომელსაც საკუთარი თვალით შეამოწმებთ.',
 	'Smart layouts': 'გააზრებული გეგმარება',
