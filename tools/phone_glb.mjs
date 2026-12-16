@@ -30,10 +30,25 @@ if ( ! home ) { console.error( 'no @gltf-transform in the npx cache: run blender
 const require = createRequire( path.join( home, 'x.js' ) );
 const { NodeIO } = require( '@gltf-transform/core' );
 const { KHRDracoMeshCompression, KHRMaterialsEmissiveStrength } = require( '@gltf-transform/extensions' );
+const { mergeDocuments } = require( '@gltf-transform/functions' );
 const draco3d = require( 'draco3dgltf' );
 
 const KEEP = 0.5, IS_LEAF = /^foliage/;
 const BACK_ROW = /^hood_([04]\d|\d[04])_/;
+/* The street trees (not the terrace's planting, which is the building's own)
+ * leave the street file for the neighbourhood's, which the page fetches AFTER
+ * its first frame: they are shown after the veil anyway (app.js
+ * `LATE_STREET`), so in the street file they were 0.6 MB every visitor waited
+ * for and did not see. Both files hang everything off one `BuildingRoot`
+ * with the same transform, so a tree moved across stands where it stood. */
+const STREET_TREE = /^tree\d+_(leaves|trunk)/;
+const dropOrphans = ( doc ) => {
+	for ( const mesh of doc.getRoot().listMeshes() )
+		if ( ! mesh.listParents().some( p => p.propertyType === 'Node' ) ) {
+			mesh.listPrimitives().forEach( p => p.dispose() );
+			mesh.dispose();
+		}
+};
 
 /* app.js `thinLeaves`, on a primitive: every other lone quad goes, the ones
  * that stay grow about their own centres by the area that went. */
@@ -102,6 +117,35 @@ const io = new NodeIO()
 for ( const [ name, tag ] of [ [ 'scene-street', 'm' ], [ 'scene-hood', 'm' ], [ 'scene-hood', 't' ] ] ) {
 	const src = path.join( HERE, 'web', name + '.glb' ), out = path.join( HERE, 'web', name + '-' + tag + '.glb' );
 	const doc = await io.read( src );
+	let moved = 0;
+	if ( name === 'scene-street' ) {
+		for ( const node of doc.getRoot().listNodes() ) if ( STREET_TREE.test( node.getName() ) ) { node.dispose(); moved ++; }
+		dropOrphans( doc );
+	} else {
+		const trees = await io.read( path.join( HERE, 'web', 'scene-street.glb' ) );
+		for ( const node of trees.getRoot().listNodes() )
+			if ( node.getName() !== 'BuildingRoot' && ! STREET_TREE.test( node.getName() ) ) node.dispose();
+		dropOrphans( trees );
+		for ( const m of trees.getRoot().listMaterials() ) if ( ! m.listParents().some( p => p.propertyType === 'Primitive' ) ) m.dispose();
+		const root = doc.getRoot().listNodes().find( n => n.getName() === 'BuildingRoot' );
+		mergeDocuments( doc, trees );
+		// a .glb holds one buffer
+		const buf0 = doc.getRoot().listBuffers()[ 0 ];
+		for ( const acc of doc.getRoot().listAccessors() ) acc.setBuffer( buf0 );
+		for ( const bf of doc.getRoot().listBuffers() ) if ( bf !== buf0 ) bf.dispose();
+		const other = doc.getRoot().listNodes().find( n => n.getName() === 'BuildingRoot' && n !== root );
+		for ( const n of other.listChildren() ) { root.addChild( n ); moved ++; }
+		for ( const sc of doc.getRoot().listScenes() ) if ( sc.listChildren().includes( other ) ) sc.dispose();
+		other.dispose();
+		// one material a name: the trees came with their own `foliage`, `bark`
+		const byName = new Map();
+		for ( const m of doc.getRoot().listMaterials() ) {
+			const first = byName.get( m.getName() );
+			if ( ! first ) { byName.set( m.getName(), m ); continue; }
+			for ( const p of m.listParents() ) if ( p.propertyType === 'Primitive' ) p.setMaterial( first );
+			m.dispose();
+		}
+	}
 	let was = 0, now = 0;
 	const seen = new Set();
 	for ( const mesh of doc.getRoot().listMeshes() ) for ( const prim of mesh.listPrimitives() ) {
@@ -135,5 +179,5 @@ for ( const [ name, tag ] of [ [ 'scene-street', 'm' ], [ 'scene-hood', 'm' ], [
 		quantizationBits: { POSITION: 14, NORMAL: 10, COLOR: 8, TEX_COORD: 12, GENERIC: 12 } } );
 	await io.write( out, doc );
 	const kb = ( f ) => ( fs.statSync( f ).size / 1024 ).toFixed( 0 );
-	console.log( `${ name }-${ tag }: leaves ${ was } -> ${ now } triangles${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
+	console.log( `${ name }-${ tag }: ${ moved } street-tree nodes ${ name === 'scene-street' ? 'out' : 'in' }, leaves ${ was } -> ${ now } triangles${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
 }
