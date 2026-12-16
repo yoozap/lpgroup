@@ -336,6 +336,11 @@ const DEVICE = { tier: 'full', why: [], backend: '', gpu: '', cores: navigator.h
  * starts lower down and climbs on evidence, instead of opening on the
  * densest frame the page has and falling off it while the visitor watches. */
 const PHONE_PR = 2, PHONE_STEP0 = 5;
+/* Known before anything is asked of the GPU - the address is all it takes -
+ * because the first files the page fetches already depend on it. */
+const IS_PHONE = DEVICE.pinned !== 'full' && ( __q.get( 'phone' ) === '1' || /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent )
+	|| ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
+	|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 ) );
 let floorMiss = 0;
 function deviceRungs( why ) {
 	if ( DEVICE.rungs || DEVICE.pinned === 'full' ) return;
@@ -358,8 +363,7 @@ async function deviceLook( forcedGL ) {
 	} catch ( e ) {}
 	if ( DEVICE.memory && DEVICE.memory <= 4 ) why.push( DEVICE.memory + ' GB' );
 	if ( DEVICE.cores && DEVICE.cores <= 4 ) why.push( DEVICE.cores + ' cores' );
-	if ( /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent ) || ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
-		|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 ) ) {
+	if ( IS_PHONE ) {
 		why.push( 'mobile' );
 		if ( DEVICE.pinned !== 'full' ) { DEVICE.mobile = true; if ( prStep < PHONE_STEP0 ) prStep = PHONE_STEP0; }
 	}
@@ -431,7 +435,18 @@ const WALK_CEIL = + ( __q.get( 'walkceil' ) || 45 );
  * that cannot do even that (the low tier, a phone). `?sharp=0`: yesterday's. */
 const SHARP = __q.get( 'sharp' ) !== '0', SHARP_CEIL = + ( __q.get( 'sharpceil' ) || 70 );
 const sharpNow = () => SHARP && ! DEVICE.mobile && DEVICE.tier !== 'low';
-const frameCeil = () => DEVICE.mobile ? Math.max( dispCeil, PHONE_CEIL )
+/* ...until the phone got a frame of its own (`buildPipelineLite`), which costs
+ * about half of the one that sentence was said about. Asked for thirty, a
+ * frame that could have made the flip was allowed to take two, and a page
+ * that draws some frames in one interval and some in two is what "it jams"
+ * looks like in the hand (owner, iPhone 17, 2026-12-16). So the phone's frame
+ * is asked for the display's own pace first, and only a phone that has gone
+ * down to one buffer pixel per CSS pixel and STILL misses (`PHONE_30_AFTER`
+ * frames) is given thirty and the ladder back to climb with. `?phoneceil=`
+ * pins the old rule. */
+let phone30 = __q.has( 'phoneceil' ), phoneMiss = 0;
+const PHONE_30_AFTER = 45;
+const frameCeil = () => DEVICE.mobile ? ( DEVICE.lite && ! phone30 ? dispCeil : Math.max( dispCeil, PHONE_CEIL ) )
 	: sharpNow() ? Math.max( dispCeil, SHARP_CEIL )
 	: ( bwOn || ( sceneNo === 2 && lvFocusK > 0 ) ) ? Math.max( dispCeil, WALK_CEIL ) : dispCeil;
 {
@@ -946,12 +961,18 @@ function rate() {
 			}
 			prStep = aim; overRun = 0; missWin = 0; holdFor = 24;
 		}
+		// a phone at one pixel a pixel and still missing sixty: thirty, and climb
+		else if ( DEVICE.mobile && DEVICE.lite && ! phone30 && ! warming && STEPS[ prStep ] <= 0.5 && ++ phoneMiss >= PHONE_30_AFTER ) {
+			phone30 = true; prCap = 0; probeAt = now; probeWait = PROBE_AFTER; overRun = missWin = 0; holdFor = 24;
+			console.info( 'device: this phone is asked for 30' );
+		}
 		// on the floor and still missing: this device needs the rungs under it
 		// (not on foot: a walk's frame is this thread's draw calls, and a device
 		// is not weak because a flat has eight hundred of them)
 		else if ( prStep === STEPS.length - 1 && ! warming && ! bwOn && ! DEVICE.rungs && ++ floorMiss >= FLOOR_MISSES ) deviceRungs( 'measured' );
 	} else {
 		if ( floorMiss > 0 ) floorMiss --;
+		if ( phoneMiss > 0 ) phoneMiss --;
 		overRun = 0;
 		const mayRise = prStep > prCap || now > probeAt;
 		/* Sixty frames in a row with none of them over the ceiling is a
@@ -1516,7 +1537,7 @@ async function warmUp() {
 		const job = ( async () => {
 			compiling = true;
 			try {
-				await prePass.compileAsync( renderer );
+				if ( prePass ) await prePass.compileAsync( renderer );
 				await scenePass.compileAsync( renderer );
 			} finally { compiling = false; }
 		} )();
@@ -1663,7 +1684,7 @@ async function warmUp() {
 		const job = ( async () => {
 			compiling = true;
 			try {
-				await prePass.compileAsync( renderer );
+				if ( prePass ) await prePass.compileAsync( renderer );
 				await scenePass.compileAsync( renderer );
 			} finally { compiling = false; }
 		} )();
@@ -1674,6 +1695,7 @@ async function warmUp() {
 
 /* Compile a handful of objects for one pass' own target state. */
 async function compileInto( passNode, objs, show = null ) {
+	if ( ! passNode ) return;            // the phone's frame has no pre-pass
 	const rt = renderer.getRenderTarget(), mrt = renderer.getMRT();
 	compiling = true;
 	// compileAsync walks visible objects only, so whatever is being warmed
@@ -2270,7 +2292,11 @@ const MAP_FILES = [
 	[ 'rugNor', 'rug_nor.jpg', 0, 1 ],
 ];
 
-const imgLoader = new THREE.ImageLoader().setPath( './tex/' );
+/* A phone is sent the same maps at 512 px (tools/phone_tex.py): a quarter of
+ * the texture memory and a third of the bytes, for a frame drawn at 2x on a
+ * screen held in a hand. `?tex=full` / `?tex=m` for the A/B. */
+const TEX_PHONE = __q.has( 'tex' ) ? __q.get( 'tex' ) === 'm' : IS_PHONE;
+const imgLoader = new THREE.ImageLoader().setPath( TEX_PHONE ? './tex/m/' : './tex/' );
 
 /* ------------------------------------------------------------- sharpness
  * Everything in this scene is looked at edge-on: asphalt running away up
@@ -2623,6 +2649,7 @@ function batchInto( root, only ) {
 		} );
 		let merged = null;
 		try { merged = BufferGeometryUtils.mergeGeometries( geos, false ); } catch ( e ) { /* keep separate */ }
+		if ( merged && LEAF_KEEP < 1 && IS_LEAF.test( mat.name || '' ) ) merged = thinLeaves( merged, LEAF_KEEP );
 		if ( merged ) {
 			const mesh = new THREE.Mesh( merged, mat );
 			mesh.castShadow = mesh.receiveShadow = true;
@@ -2653,6 +2680,68 @@ function batchInto( root, only ) {
 		// the loggias' panes, for `lgSplit`
 		geos.forEach( g => { if ( merged && ! swing && ! lg ) g.dispose(); } );
 	}
+}
+
+/* A phone's crowns, at half the leaves. The trees are 0.86 M of the street's
+ * 2.3 M triangles, nearly all of it leaves - each a quad of its own, sharing
+ * no vertex with the next - and on a hand-sized screen a crown is a few
+ * hundred pixels. Every other leaf is dropped and the ones that stay are
+ * grown about their own centres by the area that went, so the crown keeps
+ * its mass and its baked light. Anything that is not a lone quad (a sprig, a
+ * cluster) is left alone. `?leaf=1` keeps them all, `?leaf=0.5` thins a desk. */
+const LEAF_KEEP = __q.has( 'leaf' ) ? + __q.get( 'leaf' ) : IS_PHONE ? 0.5 : 1;
+const IS_LEAF = /^foliage/;
+function thinLeaves( geo, keep ) {
+	const ix = geo.index, P = geo.attributes.position;
+	if ( ! ix ) return geo;
+	const I = ix.array, nV = P.count, par = new Int32Array( nV );
+	for ( let i = 0; i < nV; i ++ ) par[ i ] = i;
+	const find = ( i ) => { while ( par[ i ] !== i ) i = par[ i ] = par[ par[ i ] ]; return i; };
+	for ( let t = 0; t < I.length; t += 3 ) {
+		const a = find( I[ t ] );
+		par[ find( I[ t + 1 ] ) ] = a; par[ find( I[ t + 2 ] ) ] = a;
+	}
+	const tris = new Int32Array( nV );                 // triangles per component
+	for ( let t = 0; t < I.length; t += 3 ) tris[ find( I[ t ] ) ] ++;
+	// 0: untouched, 1: a leaf that stays (and grows), 2: a leaf that goes
+	const fate = new Uint8Array( nV );
+	let acc = 0;
+	for ( let i = 0; i < nV; i ++ ) if ( par[ i ] === i && tris[ i ] === 2 ) {
+		acc += keep;
+		if ( acc >= 1 ) { acc -= 1; fate[ i ] = 1; } else fate[ i ] = 2;
+	}
+	// the centre of each leaf that stays, then its vertices pushed out from it
+	const cx = new Float32Array( nV ), cy = new Float32Array( nV ), cz = new Float32Array( nV ), cn = new Uint16Array( nV );
+	const A = P.array, grow = Math.sqrt( 1 / keep );
+	for ( let i = 0; i < nV; i ++ ) {
+		const r = find( i );
+		if ( fate[ r ] !== 1 ) continue;
+		cx[ r ] += A[ i * 3 ]; cy[ r ] += A[ i * 3 + 1 ]; cz[ r ] += A[ i * 3 + 2 ]; cn[ r ] ++;
+	}
+	for ( let i = 0; i < nV; i ++ ) {
+		const r = par[ i ];
+		if ( fate[ r ] !== 1 ) continue;
+		const x = cx[ r ] / cn[ r ], y = cy[ r ] / cn[ r ], z = cz[ r ] / cn[ r ];
+		A[ i * 3 ] = x + ( A[ i * 3 ] - x ) * grow;
+		A[ i * 3 + 1 ] = y + ( A[ i * 3 + 1 ] - y ) * grow;
+		A[ i * 3 + 2 ] = z + ( A[ i * 3 + 2 ] - z ) * grow;
+	}
+	// ...and only the vertices still drawn are kept
+	const to = new Int32Array( nV ).fill( - 1 );
+	let n = 0;
+	for ( let i = 0; i < nV; i ++ ) if ( fate[ par[ i ] ] !== 2 ) to[ i ] = n ++;
+	const out = new THREE.BufferGeometry();
+	for ( const [ name, at ] of Object.entries( geo.attributes ) ) {
+		const k = at.itemSize, src = at.array, dst = new src.constructor( n * k );
+		for ( let i = 0; i < nV; i ++ ) if ( to[ i ] >= 0 )
+			for ( let j = 0; j < k; j ++ ) dst[ to[ i ] * k + j ] = src[ i * k + j ];
+		out.setAttribute( name, new THREE.BufferAttribute( dst, k, at.normalized ) );
+	}
+	const idx = [];
+	for ( let t = 0; t < I.length; t += 3 ) if ( to[ I[ t ] ] >= 0 ) idx.push( to[ I[ t ] ], to[ I[ t + 1 ] ], to[ I[ t + 2 ] ] );
+	out.setIndex( idx );
+	geo.dispose();
+	return out;
 }
 
 function optimise( root ) {
@@ -6643,7 +6732,49 @@ function buildPipeline() {
 		pipeline.needsUpdate = true;
 		return k;
 	};
+	/* A phone draws none of the above: the graph was only described, nothing
+	 * in it is built until it is reached from the output, and the phone's
+	 * frame takes the output over. */
+	if ( liteNow() ) buildPipelineLite();
 
+}
+
+/* ------------------------------------------------- the phone's frame
+ * Owner, 2026-12-16, on an iPhone 17: "the building lags on the phone - did
+ * you optimise nothing?" Everything done for phones until then turned one
+ * dial, the density, and a phone's frame is not made of pixels: the desk
+ * pipeline draws the whole city TWICE (a pre-pass for the occlusion's normals
+ * and the temporal AA's velocity, then the beauty pass), and on a tile-based
+ * phone GPU every triangle submitted is binned whatever size it is drawn at.
+ *
+ * So a phone gets a frame of its own: ONE pass over the scene, anti-aliased
+ * by the hardware (4x MSAA, which a tile-based GPU resolves in the tile for
+ * next to nothing), then the same bloom and the same grade. No pre-pass, no
+ * GTAO, no temporal AA, no lens fringe. Half the triangles, half the
+ * pipelines to compile at boot, and three full-frame passes fewer.
+ * What it gives up is the contact shading under the balconies and in the
+ * room corners. `?lite=0` is the desk frame on a phone, `?lite=1` this one
+ * on a desk, `?phone=1` the whole phone tier on a desk. */
+const liteNow = () => __q.has( 'lite' ) ? __q.get( 'lite' ) === '1' : DEVICE.mobile;
+const LITE_MSAA = + ( __q.get( 'msaa' ) || 4 );
+function buildPipelineLite() {
+	DEVICE.lite = true;
+	prePass = aoPass = traaNode = null;
+	scenePass = pass( scene, camera, { samples: LITE_MSAA } );
+	const beauty = scenePass.getTextureNode();
+	const glow = bloom( beauty, 0.20, 0.46, 0.90 );
+	const img = beauty.add( glow );
+	const vign = screenUV.sub( vec2( 0.5, 0.5 ) ).mul( vec2( 1.08, 0.94 ) ).length()
+		.remapClamp( 0.30, 0.92, 1.0, 0.72 );
+	const grain = fract( sin(
+		dot( screenUV.mul( vec2( 1731.0, 977.0 ) ), vec2( 12.9898, 78.233 ) )
+	).mul( 43758.5453 ) );
+	const graded = img.rgb
+		.mul( mix( float( 1.0 ), vign, gradeAmount.mul( vignAmount ) ) )
+		.add( grain.sub( 0.5 ).mul( 0.013 ).mul( gradeAmount ) );
+	pipeline.outputNode = vec4( graded, 1.0 );
+	pipeline.needsUpdate = true;
+	window.__parts = { pipeline, prePass, scenePass, aoPass };
 }
 
 /* ---------------------------------------------------------------- ui */

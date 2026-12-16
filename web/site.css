@@ -708,6 +708,23 @@ main>section#flats{padding-bottom:calc(clamp(56px,7vw,104px) + env(safe-area-ins
   #hero .walkin a{position:relative}
   #hero .walkin a::after{content:""; position:absolute; inset:-11px -6px}
 }
+/* On a phone the three are doors, not words (owner, 2026-12-16: "make the
+   entrance links icons on mobile"): the floor view's own plate - a door and
+   its number, on paper - at a thumb's size. Written out in Georgian they
+   were two rows of small type under the button. The word stays in the link
+   for a screen reader; only its size is taken away. */
+@media (max-width:760px), (max-width:1099px) and (max-height:480px){
+  #hero .walkin{align-items:center; gap:10px 8px}
+  #hero .walkin a, #hero .walkin a:hover, #hero .walkin a:focus-visible{
+    display:inline-flex; align-items:center; height:40px; padding:0 13px 0 35px; border:0; border-radius:4px;
+    font-size:0; letter-spacing:0; color:var(--navy);
+    background:#fff8ef url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d3559' stroke-width='2'%3E%3Cpath d='M6 21V4h12v17M3 21h18'/%3E%3Cpath d='M14.5 12v2'/%3E%3C/svg%3E") no-repeat 10px 50%/20px;
+    box-shadow:0 2px 10px rgba(9,20,38,.45);
+  }
+  #hero .walkin a:active{background-color:var(--amber)}
+  #hero .walkin a::before{content:attr(data-walkin); font-size:16px; font-weight:700; line-height:1}
+  #hero .walkin a::after{inset:-3px -4px}
+}
 
 #flatcard{
   display:none; pointer-events:auto; max-width:560px;
