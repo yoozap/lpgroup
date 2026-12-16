@@ -99,7 +99,7 @@ export const KA = {
 	'About the project': 'პროექტის შესახებ',
 	'A home you can see, touch and move into': 'სახლი, რომელსაც ხედავთ, ეხებით და სახლდებით',
 	'<span data-v="project">Todria 11</span> is a finished residential building by LP Group in <span data-v="district">Todria</span>. The facade, lobby, lifts, courtyard and parking are complete. You buy exactly what you see — not a render.':
-		'<span data-v="project"></span> — ელპი ჯგუფის დასრულებული საცხოვრებელი კორპუსი <span data-v="district"></span>ში. ფასადი, ჰოლი, ლიფტები, ეზო და პარკინგი მზადაა. ყიდულობთ ზუსტად იმას, რასაც ხედავთ — და არა რენდერს.',
+		'<span data-v="project"></span> — ელპი ჯგუფის დასრულებული საცხოვრებელი კორპუსი <span data-v="district"></span>ზე. ფასადი, ჰოლი, ლიფტები, ეზო და პარკინგი მზადაა. ყიდულობთ ზუსტად იმას, რასაც ხედავთ — და არა რენდერს.',
 	'See available flats': 'იხილეთ თავისუფალი ბინები',
 	'Finished, not promised': 'დასრულებული, და არა დაპირებული',
 	'The building is complete. Visit any day and inspect your flat in person.':
@@ -266,7 +266,7 @@ export const KA = {
 	/* ---------------------------------------------------------- footer */
 	'LP Group': 'ელპი ჯგუფი',
 	'We build quality living space. A finished residential building in <span data-v="district">Todria</span>, <span data-v="city">Rustavi</span>. Keys right after purchase.':
-		'ვაშენებთ ხარისხიან საცხოვრებელ სივრცეს. დასრულებული საცხოვრებელი კორპუსი <span data-v="district"></span>ში, <span data-v="city"></span>. გასაღები შეძენისთანავე.',
+		'ვაშენებთ ხარისხიან საცხოვრებელ სივრცეს. დასრულებული საცხოვრებელი კორპუსი <span data-v="district"></span>ზე, <span data-v="city"></span>. გასაღები შეძენისთანავე.',
 	'Sales office': 'გაყიდვების ოფისი',
 	'The project': 'პროექტი',
 	'Available flats': 'თავისუფალი ბინები',
