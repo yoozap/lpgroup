@@ -6340,6 +6340,15 @@ function initEmbed() {
 			uiTop = v;
 			uiRefit();
 		},
+		/* The narrow layout's storey: the strip of glass that is clear,
+		 * as (pixels under the header, pixels the cards cover at the
+		 * foot). The plate is centred in it; see `uiBand`. */
+		setBand( top, foot ) {
+			const a = Math.max( 0, + top || 0 ), b = Math.max( 0, + foot || 0 );
+			if ( a === uiBand[ 0 ] && b === uiBand[ 1 ] ) return;
+			uiBand = [ a, b ];
+			uiRefit();
+		},
 		/* ...and how much of its foot, for the narrow layout's docked
 		 * card. Only the open flat is framed against it. */
 		setFoot( px ) {
@@ -7875,6 +7884,7 @@ const PLAN_SILL = 3;              // ...and the hair it sits under the cards' li
  * anything else - not the scale, and not the stops the arrows walk, which
  * are read along the frame's right. */
 const PLAN_NUDGE = 6;
+const PLAN_BAND_PAD = 18;        // ...and what the plate keeps clear of the strip's ends, narrow
 /* `B` is the plate as a box in its own plan metres - { o (world, on the
  * floor), ex, ey, x0, x1, y0, y1 } - which the real building's levels give
  * (`lvFrameBox`); without one it is the old row, from `meta.flat`. With
@@ -7961,6 +7971,9 @@ function planFrame( B = ( FLAT_GONE && lvOpen ) ? lvFrameBox() : null ) {
 		const band = Math.max( fh * 0.45, fh - sill - PLAN_FOOT );
 		h = Math.max( h, halfH * fw / ( band * tan * ar ) );
 	}
+	const strip = sill > 0 ? 0 : fh - uiBand[ 0 ] - uiBand[ 1 ];      // the narrow layout's clear strip
+	if ( strip > 120 && ( uiBand[ 0 ] || uiBand[ 1 ] ) )
+		h = Math.max( h, halfH * fw / ( ( strip - 2 * PLAN_BAND_PAD ) * tan * ar ) );
 	const inset = Math.max( 0, Math.min( uiInset, fw * 0.55 ) );
 	const perPx = 2 * ( h * tan * ar ) / fw;           // world metres per CSS pixel
 	/* ...and then stood down the frame rather than centred in it, so the
@@ -7971,8 +7984,9 @@ function planFrame( B = ( FLAT_GONE && lvOpen ) ? lvFrameBox() : null ) {
 	 * and worked in pixels and converted once, so the shot reads the same at
 	 * any size. */
 	const topNow = fh / 2 - halfH / perPx;
-	const drop = ( Math.max( 0, Math.min( sill - topNow, fh * PLAN_DROP ) )
-		+ PLAN_NUDGE ) * perPx;
+	const drop = strip > 120 && ( uiBand[ 0 ] || uiBand[ 1 ] )
+		? ( uiBand[ 0 ] + strip / 2 - fh / 2 ) * perPx                  // the strip's middle, not the window's
+		: ( Math.max( 0, Math.min( sill - topNow, fh * PLAN_DROP ) ) + PLAN_NUDGE ) * perPx;
 	let shift = 0;
 	if ( inset > 0 ) {
 		const leftNow = fw / 2 - halfW / perPx;        // where its left end lands centred
@@ -10951,6 +10965,13 @@ let uiTop = 0;
  * docked to the bottom and the flat is framed in what is left above it.
  * Zero everywhere else, which is every wide layout and the lab. */
 let uiFoot = 0;
+/* ...and on the narrow layout, with the storey open, the clear strip between
+ * the header and the cards docked at the foot: [top, foot] in the same
+ * pixels, [0, 0] everywhere else. The plate used to be centred in the WINDOW
+ * there, which stood it low, right on the cards, with the street filling the
+ * top half (owner, 2026-12-16: "centre the building in the empty place
+ * above"). It is fitted to the strip and centred in it. */
+let uiBand = [ 0, 0 ];
 /* Which way up the floor view sits.
  *
  * It is the BLOCK's own axis, so the building lies square across the display

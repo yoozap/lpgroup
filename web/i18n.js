@@ -290,6 +290,7 @@ export const KA = {
 	'Todria 11': 'თოდრია 11',
 	'Todria': 'თოდრია',
 	'Rustavi': 'რუსთავი',
+	'Todria, Rustavi': 'თოდრია, რუსთავი',
 	'Tbilisi': 'თბილისი',
 	'Todria St. 11, Rustavi': 'თოდრიას ქ. 11, რუსთავი',
 	'Mon–Sat, 10:00–19:00': 'ორშ–შაბ, 10:00–19:00',
@@ -481,7 +482,10 @@ export const KA = {
 
 const SKIP = new Set( [ 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE' ] );
 const ATTRS = [ 'aria-label', 'placeholder', 'alt', 'title' ];
-const norm = ( s ) => s.replace( /\s+/g, ' ' ).trim();
+/* (motion.js draws the small glyphs with the scroll and leaves its progress on
+ * them, `style="--ip: .."`; that is not the page's markup and must not stop a
+ * line being recognised - "We never share your number." stayed English.) */
+const norm = ( s ) => s.replace( / style="--ip: ?[\d.]+;?"/g, '' ).replace( /\s+/g, ' ' ).trim();
 
 /* The English, kept on the node the first time it is touched. Switching
  * back is a restore and not a second dictionary - so a round trip through
@@ -502,7 +506,10 @@ function units( root, out ) {
 	if ( ! root.hasAttribute( 'data-v' ) ) {
 		const own = [ ...root.childNodes ].some(
 			c => c.nodeType === 3 && /\S/.test( c.textContent ) );
-		if ( own ) { out.push( root ); return out; }
+		/* ...or one this has translated before: motion.js wraps the hero's
+		 * headline into lines after the first pass, which leaves it no text
+		 * of its own - and it stopped following the language switch. */
+		if ( own || ORIG.has( root ) ) { out.push( root ); return out; }
 	}
 	for ( const c of root.children ) units( c, out );
 	return out;

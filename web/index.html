@@ -29,40 +29,11 @@
 } )();
 </script>
 <link rel="stylesheet" href="./site.css">
-<link rel="modulepreload" href="./vendor/three-min/build/three.webgpu.js">
-<link rel="modulepreload" href="./vendor/three-min/build/three.core.js">
-<!-- ...and every other module of the graph, by name. Only the two builds
-     above used to be preloaded, so the rest was found the slow way: the
-     browser had to fetch and PARSE app.js to learn it wanted GLTFLoader, and
-     fetch GLTFLoader to learn it wanted BufferGeometryUtils - three round
-     trips deep, one after another, on a cold cache. Named here they are all
-     asked for with the first bytes of the document. The list is the static
-     import graph of app.js and site.js; a module added to either belongs
-     here too (one missing costs a round trip, nothing else). -->
-<link rel="modulepreload" href="./app.js">
-<link rel="modulepreload" href="./sky.js">
-<link rel="modulepreload" href="./materials.js">
-<link rel="modulepreload" href="./site.js">
-<link rel="modulepreload" href="./content.js">
-<link rel="modulepreload" href="./api.js">
-<link rel="modulepreload" href="./flats.js">
-<link rel="modulepreload" href="./i18n.js">
-<link rel="modulepreload" href="./vendor/three-min/build/three.tsl.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/loaders/GLTFLoader.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/utils/BufferGeometryUtils.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/utils/SkeletonUtils.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/loaders/DRACOLoader.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/controls/OrbitControls.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/controls/TransformControls.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/lights/SunLight.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/lights/SunLightShadow.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/lights/SunLightNode.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/lights/SunShadowNode.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/tsl/display/GTAONode.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/tsl/display/TRAANode.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/tsl/utils/TAAUtils.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/tsl/display/BloomNode.js">
-<link rel="modulepreload" href="./vendor/three-min/examples/jsm/tsl/display/ChromaticAberrationNode.js">
+<!-- The import map stands ABOVE every modulepreload. Firefox drops an
+     import map that arrives after a module has started to load - a preload
+     counts - and then "three/webgpu" is a bare specifier with nowhere to go:
+     the page opened on its still and the scene never started (found on
+     Firefox 154, 2026-12-16; Chrome and Safari take the map either way). -->
 <!-- three.js is served from this project, not from a CDN. Twenty cross-origin
      requests - a DNS lookup, a TLS handshake and a round trip each, before a
      single byte of the model could be asked for - were about a second of
@@ -80,6 +51,19 @@
   }
 }
 </script>
+<!-- ...and every other module of the graph, by name. Only the two builds
+     above used to be preloaded, so the rest was found the slow way: the
+     browser had to fetch and PARSE app.js to learn it wanted GLTFLoader, and
+     fetch GLTFLoader to learn it wanted BufferGeometryUtils - three round
+     trips deep, one after another, on a cold cache. Named here they are all
+     asked for with the first bytes of the document. The list is the static
+     import graph of app.js and site.js; a module added to either belongs
+     here too (one missing costs a round trip, nothing else). -->
+<link rel="modulepreload" href="./site.js">
+<link rel="modulepreload" href="./content.js">
+<link rel="modulepreload" href="./api.js">
+<link rel="modulepreload" href="./flats.js">
+<link rel="modulepreload" href="./i18n.js">
 
 <!-- The model cannot be asked for by app.js until three.js has been fetched
      and parsed: about a second in which the only thing on the wire is
@@ -93,7 +77,18 @@
      model; the real building's interiors are separate files the page asks
      for later.) See tools/split_glb.py. If this fails, app.js loads the
      file the ordinary way. -->
+<!-- ...but not with the first bytes of the document any more. The scene's
+     modules and its model are four megabytes on the wire, and asked for at
+     once they stood in front of the page's own first screen on a slow link
+     (Lighthouse, simulated 4G: the hero's lead painted at 21 s). They are
+     asked for by `__sceneFetch()`: a moment after the first screen has
+     painted, or at once if the scene is started first (the loader at the foot
+     of the page). -->
 <script>
+window.__sceneMods = ["./vendor/three-min/build/three.webgpu.js", "./vendor/three-min/build/three.core.js", "./app.js", "./sky.js", "./materials.js", "./vendor/three-min/build/three.tsl.js", "./vendor/three-min/examples/jsm/loaders/GLTFLoader.js", "./vendor/three-min/examples/jsm/utils/BufferGeometryUtils.js", "./vendor/three-min/examples/jsm/utils/SkeletonUtils.js", "./vendor/three-min/examples/jsm/loaders/DRACOLoader.js", "./vendor/three-min/examples/jsm/controls/OrbitControls.js", "./vendor/three-min/examples/jsm/controls/TransformControls.js", "./vendor/three-min/examples/jsm/lights/SunLight.js", "./vendor/three-min/examples/jsm/lights/SunLightShadow.js", "./vendor/three-min/examples/jsm/lights/SunLightNode.js", "./vendor/three-min/examples/jsm/lights/SunShadowNode.js", "./vendor/three-min/examples/jsm/tsl/display/GTAONode.js", "./vendor/three-min/examples/jsm/tsl/display/TRAANode.js", "./vendor/three-min/examples/jsm/tsl/utils/TAAUtils.js", "./vendor/three-min/examples/jsm/tsl/display/BloomNode.js", "./vendor/three-min/examples/jsm/tsl/display/ChromaticAberrationNode.js"];
+window.__sceneFetch = function () {
+if ( window.__sceneFetched ) return; window.__sceneFetched = true;
+window.__sceneMods.forEach( function ( h ) { var l = document.createElement( 'link' ); l.rel = 'modulepreload'; l.href = h; document.head.appendChild( l ); } );
 window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 	var o = { loaded: 0, total: 0 };
 	var split = ! /glbsplit=0/.test( location.search );
@@ -129,6 +124,9 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 	 * when it needs them. Nothing else is fetched here. */
 	return p;
 } )();
+};
+if ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) window.__sceneFetch();
+else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sceneFetch, 1400 ); } );
 </script>
 <link rel="stylesheet" href="./motion.css">
 </head>
@@ -160,7 +158,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 <!-- ============================================================ header -->
 <header id="head" class="onhero">
   <div class="wrap">
-    <a class="logo" href="#top" aria-label="LP Group, home">
+    <a class="logo" href="#top">
       <span class="mk">LP</span>
       <span class="wm">LP Group<small data-v="projectLine">Todria 11 · Rustavi</small></span>
     </a>
@@ -715,7 +713,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
         <p class="by">Development by <a data-by href="https://systemctl.sh/en" target="_blank" rel="noopener noreferrer">systemctl</a></p>
       </div>
       <div>
-        <h4>Sales office</h4>
+        <h3>Sales office</h3>
         <ul>
           <li data-v="address">Todria St. 11, Rustavi</li>
           <li data-v="hours">Mon–Sat, 10:00–19:00</li>
@@ -724,7 +722,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
         </ul>
       </div>
       <div>
-        <h4>The project</h4>
+        <h3>The project</h3>
         <ul>
           <li><a href="#about">About</a></li>
           <li><a href="#flats">Available flats</a></li>
@@ -733,7 +731,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
         </ul>
       </div>
       <div>
-        <h4>Follow</h4>
+        <h3>Follow</h3>
         <ul>
           <li><a data-v="facebook" data-href="href" target="_blank" rel="noopener" href="#">Facebook</a></li>
           <li><a href="./lab.html">The render, in detail</a></li>
@@ -751,7 +749,38 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 <div id="lightbox"><button class="x" aria-label="Close">✕</button><img alt=""></div>
 
 <script src="./motion.js"></script>
-<script type="module" src="./app.js"></script>
+<!-- The scene starts when somebody is there for it, or three and a half
+     seconds after the page has loaded - not with the page. Its start holds
+     the main thread for a second and more (three.js, the model, the shaders),
+     and that used to fall across the page's own first paint: the hero's lead
+     - the largest thing on the first screen - waited behind it, and so did
+     every tap. The still is on the glass meanwhile, the same picture. Any
+     movement at all - a pointer, a touch, a wheel, a key, a scroll - starts
+     it at once; `?scene=now` starts it with the page, as it used to. -->
+<script>
+( function () {
+	var done = false;
+	function go() {
+		if ( done ) return; done = true;
+		window.__sceneFetch();                 // the model and the modules, if they are not on their way yet
+		var s = document.createElement( 'script' ); s.type = 'module'; s.src = './app.js';
+		document.head.appendChild( s );
+	}
+	// asked for outright, or an address that IS a 3D view
+	if ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) return go();
+	[ 'pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown', 'scroll' ].forEach( function ( e ) {
+		addEventListener( e, go, { once: true, passive: true, capture: true } );
+	} );
+	if ( document.readyState === 'complete' ) setTimeout( go, 3500 );
+	else addEventListener( 'load', function () { setTimeout( go, 3500 ); } );
+} )();
+</script>
+<!-- The language first, on its own. The first screen is held until its
+     words are in the visitor's language (site.css `lang-wait`), and that
+     used to wait for the whole of site.js and everything it imports; the
+     dictionary alone is a seventh of that. site.js sets the language again
+     when it arrives, which changes nothing. -->
+<script type="module">import { applyLang, startLang } from './i18n.js'; applyLang( startLang() );</script>
 <script type="module" src="./site.js"></script>
 </body>
 </html>

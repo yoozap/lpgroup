@@ -1062,6 +1062,15 @@ function tellInset( on ) {
 			? Math.max( 0, Math.round( stage.bottom - head.getBoundingClientRect().top ) + 10 )
 			: 0 );
 	}
+	/* ...and on the narrow layout, the storey: the strip left clear between
+	 * the header and the cards at the foot, which the plate is centred in. */
+	if ( window.LP.setBand ) {
+		const head = rail && rail.querySelector( '.thead' ), bar = $( '#head' );
+		if ( on && ! wide && ! shut && head )
+			window.LP.setBand( Math.max( 0, Math.round( bar.getBoundingClientRect().bottom - stage.top ) ),
+				Math.max( 0, Math.round( stage.bottom - head.getBoundingClientRect().top ) ) );
+		else window.LP.setBand( 0, 0 );
+	}
 	// ...and not with a flat open: see `lp:planfocus`
 	placeFloorLabel( on && wide && card && ! shut, left, rail );
 	// after the label: the arrows go on the line it was just put on
@@ -1350,8 +1359,8 @@ function walks() {
 	for ( const w of SITE.walks ) {
 		const m = val( w.min );
 		const n = el( 'div', 'cell walk',
-			`<svg><use href="#i-${ w.icon }"/></svg><span class="n">${ w.label }</span>`
-			+ `<span class="m"${ isPh( w.min ) ? ' data-ph="1"' : '' }>${ m } min</span>` );
+			`<svg><use href="#i-${ w.icon }"/></svg><span class="n">${ t( w.label ) }</span>`
+			+ `<span class="m"${ isPh( w.min ) ? ' data-ph="1"' : '' }>${ m } ${ t( 'min' ) }</span>` );
 		box.append( n );
 	}
 }
@@ -1620,7 +1629,7 @@ function prices() {
 		box.append( card );
 	}
 	$( '#banklist' ).innerHTML = val( SITE.banks ).map( b => `<li>${ t( b ) }</li>` ).join( '' );
-	$( '#partners' ).innerHTML = [ ...val( SITE.banks ), t( 'Licensed developer' ),
+	$( '#partners' ).innerHTML = [ ...val( SITE.banks ).map( b => t( b ) ), t( 'Licensed developer' ),
 		t( 'Notary partner' ) ].map( b => `<span>${ b }</span>` ).join( '' );
 }
 
@@ -1888,14 +1897,29 @@ function language() {
  * page was drawn with. The page never waits for them: it is whole without
  * them, and takes them the moment they come. */
 function inventory() {
-	loadInventory().then( ( rows ) => {
-		if ( ! rows ) return;
+	const lay = ( rows ) => {
 		LIVE = true;
 		if ( ! applyInventory( rows ) ) return fill();
 		tellSold();
 		fill();
 		redraw();
 		applyTitleFont();
+	};
+	/* The last list this browser was given is laid at once, so a visitor who
+	 * comes back opens on real prices and statuses instead of the page's own
+	 * placeholders for the second or two the panel takes; the fresh list then
+	 * goes over it only where it differs. A week old at most. */
+	let kept = null;
+	try {
+		const k = JSON.parse( localStorage.getItem( 'lp:inv:1' ) || 'null' );
+		if ( k && Array.isArray( k.rows ) && Date.now() - k.at < 7 * 864e5 ) kept = k.rows;
+	} catch ( e ) { /* no storage, or not ours */ }
+	if ( kept ) lay( kept );
+	loadInventory().then( ( rows ) => {
+		if ( ! rows ) return;
+		const same = kept && JSON.stringify( kept ) === JSON.stringify( rows );
+		try { localStorage.setItem( 'lp:inv:1', JSON.stringify( { at: Date.now(), rows } ) ); } catch ( e ) { /* full, or private */ }
+		if ( ! same ) lay( rows );
 	} );
 }
 

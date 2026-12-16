@@ -35,6 +35,11 @@
      (`go`, motion.js) */
   .mo:not(.go) #hero .intro, .mo:not(.go) #hero .intro .btn,
   .mo:not(.go) #hero h1 .ln > span{animation-play-state:paused}
+  /* ...and the picture itself - the still, then the scene over it - settles
+     in from a tenth larger as it fades up (owner, 2026-12-16: "on refresh the
+     building must go 1.1 to 1 and 0 to 1") */
+  .mo:not(.entered) #stage{animation:mo-stage .9s cubic-bezier(.2,.7,.2,1) backwards}
+  @keyframes mo-stage{ from{opacity:0; transform:scale(1.1)} }
   @keyframes mo-nav{ from{opacity:0; transform:translateY(-100%)} }
   @keyframes mo-line{ from{transform:translateY(120%)} }
   @keyframes mo-fade{ from{opacity:0} }

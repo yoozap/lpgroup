@@ -15,6 +15,18 @@
 	if ( ! ( 'requestAnimationFrame' in window ) ) return;
 	root.classList.add( 'mo' );
 
+	/* "Once the page is in its language": i18n.js writes `data-lang` on <html>
+	 * when its first pass is done, and that - not DOMContentLoaded, which
+	 * waits for every module on the page - is when the first screen may go.
+	 * (The page's end is the fallback, for a page with no dictionary.) */
+	const whenLang = ( fn ) => {
+		let done = false;
+		const once = () => { if ( done ) return; done = true; fn(); };
+		if ( root.dataset.lang ) return once();
+		new MutationObserver( ( _, mo ) => { if ( root.dataset.lang ) { mo.disconnect(); once(); } } ).observe( root, { attributes: true, attributeFilter: [ 'data-lang' ] } );
+		addEventListener( 'DOMContentLoaded', () => setTimeout( once, 50 ) );
+	};
+
 	/* The headline's lines, each in a mask it can rise from behind: the text
 	 * before the <br> and the <em> after it. The page rewrites the headline
 	 * when it sets the language, so it is wrapped again whenever it comes
@@ -43,33 +55,27 @@
 			wrap(); h1.classList.add( 'lined' );
 			new MutationObserver( wrap ).observe( h1, { childList: true } );
 		};
-		if ( document.readyState === 'loading' ) addEventListener( 'DOMContentLoaded', lined ); else lined();
+		whenLang( lined );
 	}
-	/* The opening plays when the page can draw it. The scene's start holds
-	 * this thread for a second and more just as the page opens, and an
-	 * entrance timed from the first paint ran out behind it: the headline,
-	 * the lead and the button all simply appeared when the thread came back
-	 * (owner: "the hero button must scale .9 to 1 and fade on enter" - it
-	 * did, unseen). So the entrance is held on its first frame (motion.css,
-	 * `:not(.go)`) until the scene is up, and at 3 s whatever happens. */
-	if ( ! reduce ) {
-		let gone = false;
+	/* The opening starts with the page, straight after the header's drop -
+	 * headline, lead, button, entrances, a tenth of a second apart. (For an
+	 * hour it waited for the scene to be up, so that the scene's long start
+	 * could not swallow it: the headline then came two seconds late, and the
+	 * owner said so - "why does the h1 start with a delay, it must start
+	 * after the header". These are opacity and transform animations, which
+	 * the compositor carries on with while this thread is held.) `go` is on
+	 * once the headline has its lines; `entered` when it has all played. */
+	{
 		const go = () => {
-			if ( gone ) return;
-			gone = true;
 			root.classList.add( 'go' );
+			if ( reduce ) { root.classList.add( 'entered' ); return; }
 			setTimeout( () => {
 				root.classList.add( 'entered' );
 				document.querySelectorAll( '#hero .intro' ).forEach( ( n ) => n.classList.remove( 'intro' ) );
 			}, 1600 );
 		};
-		/* "Free" was first read off the frames themselves - two in a row on
-		 * time - and that was fooled: the page is free for a quarter of a
-		 * second before the scene's long task (1.2 s, measured) begins. The
-		 * scene says when it is up (`lp:ready`), so that is the moment. */
-		addEventListener( 'lp:ready', () => requestAnimationFrame( () => requestAnimationFrame( go ) ), { once: true } );
-		setTimeout( go, 3000 );
-	} else root.classList.add( 'go', 'entered' );
+		whenLang( () => requestAnimationFrame( go ) );
+	}
 
 	/* ------------------------------------------------------ the drawings
 	 * 160 x 160 each, drawn in the page's own colours (classes, so a navy
@@ -346,6 +352,57 @@
 		blocks.forEach( ( el ) => mo.observe( el, { childList: true, subtree: true } ) );
 	}
 
+	/* ------------------------------------------------- where the page is
+	 * The header's links follow the scroll: the section under the header is
+	 * the one marked, and the address carries its name, so a link copied half
+	 * way down the page opens there (owner, 2026-12-16: "when I scroll the
+	 * nav must change dynamically - the hash too"). `#flats` is not a place
+	 * on the page - it is the popup - and the 3D views keep their own
+	 * addresses, so nothing is written while one of them is up. */
+	{
+		const spots = [ ...document.querySelectorAll( '#nav a[href^="#"]' ) ]
+			.map( ( a ) => ( { a, id: a.getAttribute( 'href' ).slice( 1 ), el: document.getElementById( a.getAttribute( 'href' ).slice( 1 ) ) } ) )
+			.filter( ( x ) => x.el && x.id !== 'flats' );
+		let now = null, due = false;
+		const spy = () => {
+			due = false;
+			if ( document.body.matches( '.avail, .scene2, .floorview, .flatview, .walkview' ) || /^#flat/.test( location.hash ) ) return;
+			const line = ( parseFloat( getComputedStyle( root ).scrollPaddingTop ) || 62 ) + innerHeight * .3;
+			let cur = null;
+			for ( const x of spots ) if ( x.el.getBoundingClientRect().top <= line ) cur = x;
+			// past the last of them (the foot) it stays on the last; above the first there is none
+			if ( cur === now ) return;
+			now = cur;
+			spots.forEach( ( x ) => { if ( x === cur ) x.a.setAttribute( 'aria-current', 'true' ); else x.a.removeAttribute( 'aria-current' ); } );
+			const hash = cur ? '#' + cur.id : '';
+			if ( location.hash !== hash ) { try { history.replaceState( history.state, '', location.pathname + location.search + hash ); } catch ( e ) { /* a file:// page */ } }
+		};
+		addEventListener( 'scroll', () => { if ( ! due ) { due = true; requestAnimationFrame( spy ); } }, { passive: true } );
+		addEventListener( 'load', () => setTimeout( spy, 600 ) );
+	}
+
+	/* ------------------------------------------------- a link down the page
+	 * It lands on the section's first line, not on its top edge: a section
+	 * opens with a hundred pixels of air, and stopping at the edge left that
+	 * air under the header with the words a long way down (owner, 2026-12-16:
+	 * "scroll further down - and the header's height"). So the stop is where
+	 * the section's padding ends, less the header and a little room; never
+	 * above the section's own top. The wheel's ease carries it when Lenis is
+	 * in, the browser's own smooth scroll when not (a touch screen). */
+	let glide = ( y ) => window.scrollTo( { top: y, behavior: reduce ? 'auto' : 'smooth' } );
+	const ROOM = 28;
+	document.addEventListener( 'click', ( e ) => {
+		const a = e.target.closest && e.target.closest( 'a[href^="#"]' );
+		const id = a && a.getAttribute( 'href' ).slice( 1 );
+		const to = id && id !== 'flats' && document.getElementById( id );
+		if ( ! to || e.defaultPrevented || ! to.matches( 'main > section, footer' ) ) return;
+		e.preventDefault();
+		const head = document.getElementById( 'head' ), hh = head ? head.getBoundingClientRect().height : 0;
+		const top = to.getBoundingClientRect().top + scrollY, pad = parseFloat( getComputedStyle( to ).paddingTop ) || 0;
+		glide( Math.round( Math.max( top, top + pad - hh - ROOM ) ) );
+		history.pushState( null, '', a.getAttribute( 'href' ) );
+	} );
+
 	/* ------------------------------------------------- the eased wheel
 	 * Lenis, as on that page: every wheel event, mouse or trackpad, eased the
 	 * same way; it moves the real scroll position, so everything above keeps
@@ -386,14 +443,7 @@
 		const st = window.scrollTo.bind( window ), siv = Element.prototype.scrollIntoView;
 		window.scrollTo = ( ...a ) => { if ( ! busy ) settle(); st( ...a ); };
 		Element.prototype.scrollIntoView = function ( ...a ) { settle(); return siv.apply( this, a ); };
-		document.addEventListener( 'click', ( e ) => {
-			const a = e.target.closest && e.target.closest( 'a[href^="#"]' );
-			const to = a && a.getAttribute( 'href' ).length > 1 && document.querySelector( a.getAttribute( 'href' ) );
-			if ( ! to || e.defaultPrevented ) return;
-			e.preventDefault();
-			lenis.scrollTo( to, { offset: - ( parseFloat( getComputedStyle( root ).scrollPaddingTop ) || 0 ) } );
-			history.pushState( null, '', a.getAttribute( 'href' ) );
-		} );
+		glide = ( y ) => lenis.scrollTo( y );
 	};
 	idle( () => { lib.src = 'https://cdn.jsdelivr.net/npm/lenis@1.3.4/dist/lenis.min.js'; document.head.appendChild( lib ); } );
 } )();

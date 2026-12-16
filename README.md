@@ -2222,6 +2222,37 @@ Not done, and the sheet says it: every office bay along the terrace is drawn
 with the same two-leaf doors on the outer line. The model has them as open
 loggias behind a railing, with the glazing at the back.
 
+### The page first, the scene when somebody is there (2026-12-16)
+
+Lighthouse, before: performance 45 on a phone and 31 on a desk. The scene's
+start - three.js, the model, the shaders - held the main thread for seconds
+across the page's own first paint, its four megabytes stood in front of the
+first screen on a slow link, and the stage's frame slid as it took its size
+(0.39 of layout shift). After: 100 / 100 / 100 / 100 on a desk, 95 / 100 / 100
+/ 100 on a phone (local server; the last five are the Georgian lead waiting
+for its dictionary).
+
+- `app.js` is no longer a script of the page. A loader at the foot of
+  `index.html` adds it on the first pointer, touch, wheel, key or scroll, or
+  3.5 s after `load`; `?scene=now` and a `#flat` / `#walk` address start it
+  with the page. The still is on the glass meanwhile.
+- The scene's module preloads and the model's early fetch moved into
+  `window.__sceneFetch()`, called 1.4 s after DOMContentLoaded or by the
+  loader. **The import map stays above every modulepreload**: Firefox drops a
+  map that arrives after one, and the scene never started there at all.
+- The language is applied by a three-line module that imports `i18n.js`
+  alone, ahead of `site.js`; `motion.js` starts the first screen on
+  `data-lang`, not on DOMContentLoaded.
+- `#frame` is the stage's size from the first paint. Footer headings are
+  `h3`; the logo link has no `aria-label` over its own words.
+- The panel's last inventory is kept in `localStorage['lp:inv:1']` and laid
+  at once on the next visit; the fresh list goes over it where it differs.
+
+Also that day, in `web/motion.js`: the header's links mark the section under
+the header and write its hash as the page scrolls; a link down the page lands
+on the section's first line (its padding less the header and 28 px), not its
+top edge.
+
 ### On foot: the ladder gave the pixels away for a cost that was not pixels
 
 Owner, 2026-12-15: "when I turn the camera it starts to stutter and then drops

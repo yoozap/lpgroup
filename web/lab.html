@@ -58,8 +58,11 @@
   </div>
 </div>
 
-<link rel="modulepreload" href="./vendor/three-min/build/three.webgpu.js">
-<link rel="modulepreload" href="./vendor/three-min/build/three.core.js">
+<!-- The import map stands ABOVE every modulepreload. Firefox drops an
+     import map that arrives after a module has started to load - a preload
+     counts - and then "three/webgpu" is a bare specifier with nowhere to go:
+     the page opened on its still and the scene never started (found on
+     Firefox 154, 2026-12-16; Chrome and Safari take the map either way). -->
 <!-- three.js is served from this project, not from a CDN. Twenty cross-origin
      requests - a DNS lookup, a TLS handshake and a round trip each, before a
      single byte of the model could be asked for - were about a second of
@@ -77,6 +80,8 @@
   }
 }
 </script>
+<link rel="modulepreload" href="./vendor/three-min/build/three.webgpu.js">
+<link rel="modulepreload" href="./vendor/three-min/build/three.core.js">
 
 <!-- The model is fetched here, beside the modules, rather than after app.js
      has waited for three.js to come down from the CDN - see index.html. -->

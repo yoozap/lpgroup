@@ -271,6 +271,8 @@ h2.hd{
   color:var(--ink-70); padding:5px 0; border-bottom:1px solid transparent; transition:.18s;
 }
 #nav a:hover{color:var(--ink); border-bottom-color:currentColor}
+/* the section the page is in (motion.js marks it as the scroll passes) */
+#nav a[aria-current="true"]{color:var(--ink); border-bottom-color:var(--amber)}
 .tel{
   font-size:12.5px; font-weight:600; letter-spacing:.09em; white-space:nowrap;
   border-bottom:1px solid var(--line); padding-bottom:2px; transition:.18s;
@@ -350,7 +352,10 @@ body.menu .burger span:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
    then read the widened window and pinned the frame to it for good, with the
    header's burger laid out past the edge of the glass. */
 main{background:var(--navy-900)}
-#frame{position:relative; overflow:hidden; touch-action:none}
+/* (as large as the stage from the first paint: it is centred in the stage,
+   and coming from nothing to its real size it slid across the glass - 0.39
+   of layout shift on a desk, by Lighthouse) */
+#frame{position:relative; overflow:hidden; touch-action:none; width:100%; height:100%}
 /* (it takes a click now - see `frame` in site.js - and must not flash for it) */
 #frame{-webkit-tap-highlight-color:transparent}
 #frame canvas{display:block}
@@ -670,6 +675,13 @@ main>section#flats{padding-bottom:calc(clamp(56px,7vw,104px) + env(safe-area-ins
     --f0:.94; --f1:.86; --f2:.5;
     --q1:38%; --q2:62%; --q3:84%;
   }
+}
+/* A short phone (320 x 568, 360 x 640): even a size down the copy ran up over
+   the building's lower storeys. The lead is the one line the picture can do
+   without there - the headline and the button say it. */
+@media (max-width:760px) and (orientation:portrait) and (max-height:660px){
+  #hero .lead{display:none}
+  #hero .heroact .btn{font-size:10.5px; letter-spacing:.08em; padding-inline:14px}
 }
 /* ...and on its side the window is 390 px tall and the hero was 540: the
    button on the fold and the three doors under it. Everything is drawn in
@@ -1630,7 +1642,7 @@ form.lead-form.off{display:none}
 @media (max-width:560px){ #foot .top{grid-template-columns:1fr} }
 #foot .logo{color:var(--on-navy)}
 #foot .logo .wm small{color:var(--on-navy-dim)}
-#foot h4{font-size:10.5px; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy); margin-bottom:20px; font-weight:600}
+#foot h3{font-size:10.5px; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy); margin-bottom:20px; font-weight:600}
 #foot a:hover{color:var(--amber)}
 /* the link to systemctl turns its brand green under the pointer, as on its other sites */
 #foot .by{margin-top:14px; font-size:12.5px}
@@ -1653,7 +1665,7 @@ form.lead-form.off{display:none}
 #foot .bar p{max-width:70ch}
 /* (after the two rules they raise: of equal weight, the later one is read) */
 @media (max-width:1099px){
-  #foot h4{font-size:12px; letter-spacing:.12em}
+  #foot h3{font-size:12px; letter-spacing:.12em}
   #foot .bar{font-size:12.5px}
 }
 
@@ -1730,6 +1742,9 @@ html:not([data-lang]) #hero .wrap{animation:lang-wait 4s steps(1, end) both}
    them split the room and left it adrift in the middle of a tablet's header */
 @media (min-width:621px) and (max-width:900px){ .lang{margin-left:4px} }
 @media (max-width:1040px){ .lang button{min-width:44px; min-height:44px} }
+/* 320 px across (an iPhone SE of the first kind, small Androids): the burger
+   stood 4 px out of the glass. The language pair gives up the room. */
+@media (max-width:340px){ .lang button{min-width:38px; padding-inline:3px} }
 /* (Scrolled 24 px the bar goes cream while it is still over the hero, and
    the pair kept its on-navy cream: cream on cream until the hero had gone.
    Put right under 1100 px first and missed on the desk - owner, 2026-12-16,
@@ -1896,7 +1911,9 @@ body.ph .fdnotes{display:block}
 #wh-lift[hidden]{display:none}
 #wh-stops{display:flex; flex-direction:column; gap:4px}
 .wstop{
-  width:44px; height:34px; padding:0; cursor:pointer; font:inherit; font-size:13px; font-weight:700;
+  /* as wide as its word: "ოფისები" ran out of a 44 px square on both sides
+     (owner, 2026-12-16). The column stretches the rest to match. */
+  min-width:44px; width:auto; height:34px; padding:0 10px; white-space:nowrap; cursor:pointer; font:inherit; font-size:13px; font-weight:700;
   color:#fff8ef; background:rgba(13,27,48,.72); border:1px solid rgba(255,248,239,.26);
   backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3);
   transition:border-color .15s, background .15s, color .15s;
@@ -1959,12 +1976,12 @@ html.touch #walkhint{bottom:calc(150px + env(safe-area-inset-bottom))}
     left:max(16px, env(safe-area-inset-left))}
   #walkhud .wh-card{min-width:150px; padding:7px 10px}
   #wh-map{width:180px; height:90px}
-  .wstop{width:38px; height:30px; font-size:12px}
+  .wstop{min-width:38px; height:30px; font-size:12px; padding:0 8px}
   #walkhint{white-space:normal; max-width:88vw; text-align:center; font-size:11px}
 }
 @media (pointer:coarse){
   #wh-out{height:44px}
-  .wstop{width:44px; height:44px}
+  .wstop{min-width:44px; height:44px}
 }
 /* A phone on its side. The HUD's column ran 275 px down a 390 px window and
    the left stick starts at 260: the map and the way out lay UNDER the stick,
