@@ -2124,8 +2124,12 @@ function streetLateBring( lots ) {
 		const t0 = performance.now();
 		while ( pipeJobs ) await nextFrame();
 		pipesGather();
-		for ( const list of lots.values() ) {
-			for ( const o of list ) o.visible = true;
+		let rest = null;
+		const all = [ ...lots ];
+		for ( let i = 0; i < all.length; i ++ ) {
+			// a storey is being waited for: it goes first, the rest of these after it
+			if ( lvUrgent() ) { rest = new Map( all.slice( i ) ); break; }
+			for ( const o of all[ i ][ 1 ] ) o.visible = true;
 			invalidate( 2 );
 			await nextFrame(); await nextFrame();
 		}
@@ -2135,6 +2139,7 @@ function streetLateBring( lots ) {
 		await pipesSettled();
 		shadowDirty();
 		invalidate( 4 );
+		if ( rest ) return streetLateBring( rest );
 		console.info( 'street: ' + lots.size + ' late materials in ' + Math.round( performance.now() - t0 ) + ' ms after the veil' );
 	} );
 	lvWarm = job.catch( ( e ) => { console.warn( 'late street', e ); for ( const list of lots.values() ) for ( const o of list ) o.visible = true; invalidate( 2 ); } );
@@ -2147,8 +2152,8 @@ function loadHood() {
 			const P = await hoodParseStart();
 			if ( ! P ) return false;
 			if ( hoodFolded ) return true;
-			// one gatherer at a time: see pipesSettled
-			while ( pipeJobs ) await nextFrame();
+			// one gatherer at a time: see pipesSettled (and a storey being waited for first)
+			while ( pipeJobs || lvUrgent() ) await nextFrame();
 			const known = new Set();
 			scene.traverse( ( o ) => { if ( o.isMesh && o.material ) known.add( o.material ); } );
 			const before = new Set( groups.main.children );
@@ -3897,6 +3902,19 @@ let lvRooms = [];           // the open flat's rooms (levels.js `roomsOf`)
 let lvAsk = 0;              // only the latest open request acts
 let lvWaiting = null;       // the level a click is waiting on, for the cursor
 let lvWarm = Promise.resolve();   // one part's pipelines at a time
+/* ...and a storey somebody is WAITING for goes before the street's own late
+ * arrivals. The trees, the small materials and the neighbourhood are brought
+ * in behind the first frame, one after another on this same line, and a click
+ * on a storey in those seconds stood at the back of it (owner, 2026-12-16:
+ * "after the first load the click works late - your lazy loading is not done
+ * nicely"). `lvQueued` counts the storey jobs standing in the line; while one
+ * is and a storey is lit or open, the late street stops where it is, lets
+ * them through and takes its place again behind them (`streetLateBring`), and
+ * the neighbourhood's fold waits too (`loadHood`). `?lvfirst=0`: the old order. */
+let lvQueued = 0;
+const LV_FIRST = __q.get( 'lvfirst' ) !== '0';
+const lvQueue = ( job ) => { lvQueued ++; const done = () => { lvQueued --; }; job.then( done, done ); return job.catch( () => {} ); };
+const lvUrgent = () => LV_FIRST && lvQueued > 0 && ( !! lvWaiting || lvHotLevel !== null || sceneNo !== 1 );
 const lvWarmed = new Set();       // ...and the materials already compiled
 const lvRev = new Float32Array( LVL.MAX_UNITS ), lvRevT = new Float32Array( LVL.MAX_UNITS );
 let lvAmt = 0, lvDim = 0, lvInside = false;
@@ -4080,7 +4098,10 @@ function lvWarmWalk( P, show, hide, mats, warmed ) {
 		};
 		if ( lots && lots.length ) {
 			for ( const lot of lots ) for ( const o of lot ) o.visible = false;
-			for ( const lot of lots ) { for ( const o of lot ) o.visible = true; await drawn( 1 ); }
+			/* ...unless somebody has clicked and is waiting for exactly this:
+			 * then the lots come in together - one long frame instead of
+			 * sixty short ones, 2.2 s of a click's wait for the cores alone. */
+			for ( const lot of lots ) { for ( const o of lot ) o.visible = true; if ( ! ( LV_FIRST && lvWaiting ) ) await drawn( 1 ); }
 		}
 		shadowDirty();
 		// two drawn frames: the beauty pass and the pre-pass both ask
@@ -4090,7 +4111,7 @@ function lvWarmWalk( P, show, hide, mats, warmed ) {
 		invalidate( 2 );
 		for ( const m of mats ) warmed.add( key( m ) );
 	} );
-	lvWarm = job.catch( () => {} );
+	lvWarm = lvQueue( job );
 	return job;
 }
 function lvCompile( P ) {
@@ -4111,7 +4132,7 @@ function lvCompile( P ) {
 		await compileInto( scenePass, [ lvRoot ], P.group );
 		for ( const m of mats ) lvWarmed.add( m );
 	} );
-	lvWarm = job.catch( () => {} );
+	lvWarm = lvQueue( job );
 	return job;
 }
 
@@ -6298,7 +6319,7 @@ function lvFurnCompile( P, F ) {
 			for ( const m of mats ) lvFurnWarmed.add( key( m ) );
 		}
 	} );
-	lvWarm = job.catch( () => {} );
+	lvWarm = lvQueue( job );
 	return job;
 }
 /* A level's furniture as the view wants it: all of it while walking, else
@@ -11386,7 +11407,7 @@ function setRenderScale( full ) {
  * popup over it. `?openhold=0` is the old opening, for the rigs that time
  * the rail from the first frame. */
 const OPEN_HOLD = EMBED && __q.get( 'openhold' ) !== '0';
-const OPEN_WAIT = 12000, OPEN_FADE = 600;
+const OPEN_WAIT = 12000, OPEN_FADE = 600, OPEN_FADE_QUICK = 150;
 let openHold = false, openAt = 0, hoodIn = false, hoodAsked = false;
 function openRipe() {
 	return hoodIn && sceneNo === 1 && ! tweens.length && stillNow() && stillFrames > STILL_DWELL + 1;
@@ -11399,16 +11420,81 @@ function openStep() {
 		hoodAsked = true;
 		hoodReady.then( () => { hoodIn = true; invalidate( 4 ); }, () => {} );
 	}
+	/* Somebody is ON the building: the scene is theirs now, whatever has yet
+	 * to land in it. The storey under the pointer was being lit on a canvas
+	 * still hidden behind the still - and a pointer moving over it is a shot
+	 * that never stands, so it was never ripe either (owner, 2026-12-16: "the
+	 * loader goes, I hover, and the storey is not yellow - I must see our
+	 * yellow hover at once"). Once the neighbourhood is in, the canvas comes
+	 * up in a quarter of the usual fade and this visit keeps no still. Before
+	 * that the scene is a bare block on an empty plain, and bringing it up
+	 * would swap the picture for less of one - so until then the band is
+	 * DRAWN on the still (`stillHot`), where the live one is about to be. */
+	if ( lvHotLevel !== null || bwHot ) {
+		if ( hoodIn ) return openShow( false, true );
+		stillHot( lvHotLevel );
+	} else stillHot( null );
 	if ( openRipe() ) invalidate( 2 );
 	else if ( performance.now() - openAt > OPEN_WAIT || sceneNo !== 1 ) openShow( false );
 }
-function openShow( keep ) {
+/* The lit storey, drawn flat over the still while the canvas is not yet up:
+ * the same facade lines the live band is built from (`meta.facades`), carried
+ * through this camera - which stands at the rail's start, where the still was
+ * taken - and filled in the band's amber. The faces turned away are left
+ * out, and each face, nearest last, first rubs out whatever of the farther
+ * ones it stands in front of, so the L hides itself as it does in depth. */
+const STILL_HOT_FILL = 'rgba(229,175,105,' + ( __q.get( 'stillhot' ) || 0.5 ) + ')';
+let stillHotEl = null, stillHotId = null;
+function stillHot( id ) {
+	if ( id === stillHotId ) return;
+	stillHotId = id;
+	const L = id ? lvMetaLevel( id ) : null;
+	if ( ! stillHotEl ) {
+		if ( ! L ) return;
+		stillHotEl = document.createElement( 'canvas' );
+		stillHotEl.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:0;transition:opacity .22s';
+		stage.appendChild( stillHotEl );
+	}
+	const el = stillHotEl;
+	if ( ! L || ! meta || ! frameP ) { el.style.opacity = 0; return; }
+	const r = renderer.domElement.getBoundingClientRect(), d = Math.min( devicePixelRatio || 1, 2 );
+	el.width = Math.round( r.width * d ); el.height = Math.round( r.height * d );
+	const g = el.getContext( '2d' ), v = new THREE.Vector3();
+	camera.updateMatrixWorld();
+	const at = ( x, y, z ) => { v.copy( frameP.world( x, y, 0 ) ).setY( z ).project( camera ); return [ ( v.x * 0.5 + 0.5 ) * el.width, ( - v.y * 0.5 + 0.5 ) * el.height ]; };
+	const faces = [];
+	for ( const f of meta.facades ) {
+		const a = frameP.world( f.a[ 0 ], f.a[ 1 ], 0 ).clone(), b = frameP.world( f.b[ 0 ], f.b[ 1 ], 0 ).clone();
+		const o = frameP.world( f.a[ 0 ] + f.out[ 0 ], f.a[ 1 ] + f.out[ 1 ], 0 ).clone().sub( a );
+		const mid = a.clone().add( b ).multiplyScalar( 0.5 ).setY( L.z );
+		if ( o.dot( camera.position.clone().sub( mid ) ) <= 0 ) continue;         // turned away
+		faces.push( { f, far: mid.distanceTo( camera.position ) } );
+	}
+	faces.sort( ( p, q ) => q.far - p.far );
+	const poly = ( f, z0, z1 ) => {
+		const P = [ at( f.a[ 0 ], f.a[ 1 ], z0 ), at( f.b[ 0 ], f.b[ 1 ], z0 ), at( f.b[ 0 ], f.b[ 1 ], z1 ), at( f.a[ 0 ], f.a[ 1 ], z1 ) ];
+		g.beginPath(); P.forEach( ( q, i ) => i ? g.lineTo( q[ 0 ], q[ 1 ] ) : g.moveTo( q[ 0 ], q[ 1 ] ) ); g.closePath(); g.fill();
+	};
+	g.clearRect( 0, 0, el.width, el.height );
+	for ( const { f } of faces ) {
+		g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+		poly( f, f.z0, f.z1 );
+		if ( L.z < f.z0 - 0.01 || L.z > f.z1 - 0.01 ) continue;
+		g.globalCompositeOperation = 'source-over'; g.fillStyle = STILL_HOT_FILL;
+		poly( f, L.z, L.z + L.h );
+	}
+	el.style.opacity = 1;
+}
+function openShow( keep, quick = false ) {
 	if ( ! openHold ) return;
 	openHold = false;
+	if ( stillHotEl ) { stillHotEl.style.opacity = 0; const el = stillHotEl; stillHotEl = null; setTimeout( () => el.remove(), 400 ); }
+	const fade = quick ? OPEN_FADE_QUICK : OPEN_FADE;
+	if ( quick ) stage.classList.add( 'quick' );
 	stage.classList.add( 'live' );
 	// the sweep waits for the canvas to be up: it starts from the still
-	railHoldUntil = Math.max( railHoldUntil, performance.now() + OPEN_FADE );
-	setTimeout( () => { stage.classList.add( 'shown' ); invalidate( 2 ); }, OPEN_FADE + 50 );
+	railHoldUntil = Math.max( railHoldUntil, performance.now() + fade );
+	setTimeout( () => { stage.classList.add( 'shown' ); invalidate( 2 ); }, fade + 50 );
 	if ( ! keep || location.hash || stage.classList.contains( 'away' ) ) return;
 	try {
 		const src = renderer.domElement;

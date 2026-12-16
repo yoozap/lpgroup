@@ -42,21 +42,25 @@
    web/fonts/BPGNinoMtavruli-LICENCE.txt. */
 @font-face{
   font-family:'BPG Nino Mtavruli'; src:url(./fonts/BPGNinoMtavruli.woff2) format('woff2');
-  font-weight:400 700; font-style:normal; font-display:swap;
+  /* one weight, and said to be one: declared as 400-700 the browser took the
+     same drawing for bold and a Georgian title could not be made heavier
+     (owner, 2026-12-16: "whatever is in our title font, make it bold - in
+     Georgian too"). At 400 only, a bold title is this face emboldened. */
+  font-weight:400; font-style:normal; font-display:swap;
   unicode-range:U+10D0-10FF;
 }
 :root{
   --font-body:Jost,'Noto Sans Georgian',ui-sans-serif,system-ui,sans-serif;
   --font-title:Jost,'BPG Nino Mtavruli','Noto Sans Georgian',ui-sans-serif,system-ui,sans-serif;
 }
-h1,h2,h3,h4,.mi,.logo .wm,.btn,.chip,.eyebrow,.badge{font-family:var(--font-title)}
+h1,h2,h3,h4,.mi,.logo .wm,.btn,.chip,.eyebrow,.badge{font-family:var(--font-title); font-weight:700 !important}
 
 /* `.mtav` is put on by `applyTitleFont` in i18n.js, over exactly the
    elements this stylesheet already sets in CAPITALS - the design decides
    what a title is and the Georgian follows it, which is what Mtavruli is
    for. There are 55 such rules and mirroring them by hand here is a list
    that goes stale; the computed style cannot. */
-html[data-lang=ka] .mtav{font-family:var(--font-title)}
+html[data-lang=ka] .mtav{font-family:var(--font-title); font-weight:700 !important}
 
 /* Georgian sits a little lower than Jost at the same size, so the line
    height is opened up; and Mtavruli set with the .17em the Latin
@@ -371,6 +375,8 @@ html.scene-wait, html.scene-wait a, html.scene-wait button{cursor:progress}
 @media (orientation:portrait){ #stage{background-image:url(poster-tall.webp)} }
 #frame canvas{opacity:0; transition:opacity .45s}
 #stage.live #frame canvas{opacity:1}
+/* (a pointer already on the building: see app.js `openStep`) */
+#stage.quick #frame canvas{transition-duration:.15s}
 /* ...and once it is up the still is taken away: nothing may show through later */
 #stage.shown{background-image:none !important}
 
@@ -1327,8 +1333,8 @@ body.floorview.flatview .planpager{display:none}
    2026-12-16: "put a very little loader in the middle of the loader image, to
    understand that it is loading"): a 22 px ring in the middle of the picture,
    gone with the veil when the scene takes the still's place. */
-#boot::before{
-  content:""; position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px;
+#stage:not(.live)::after{
+  content:""; position:absolute; z-index:2; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px;
   border-radius:50%; border:2px solid rgba(255,248,239,.3); border-top-color:var(--amber);
   /* on a navy disc of its own: over the trees and the pale street the bare
      ring could not be found */
@@ -1338,10 +1344,13 @@ body.floorview.flatview .planpager{display:none}
 /* ...on the BUILDING, not on the middle of the window (owner: "the loader
    must be in the middle of the building"): the still stands the building in
    the right-hand half of a wide window and in the upper third of a tall one. */
-@media (orientation:landscape){ #boot::before{left:76%; top:47%} }
-@media (orientation:portrait){ #boot::before{top:31%} }
-#boot.gone::before{animation:none}
-#boot:has(#booterr:not(:empty))::before{display:none}
+@media (orientation:landscape){ #stage:not(.live)::after{left:76%; top:47%} }
+@media (orientation:portrait){ #stage:not(.live)::after{top:31%} }
+/* It is the STAGE's, not the veil's: the veil goes when the scene is ready,
+   but the still stays up until the canvas can take its place, and for those
+   seconds the ring had gone while the picture was still not the scene. It
+   turns until the canvas is live. */
+body:has(#booterr:not(:empty)) #stage::after{display:none}
 @keyframes bootspin{to{transform:rotate(360deg)}}
 #boot .t, #boot .b{display:none}
 #boot:has(#booterr:not(:empty)){background:var(--navy)}
