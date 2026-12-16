@@ -19,7 +19,7 @@
 <script>
 ( function () {
 	try {
-		var p = JSON.parse( localStorage.getItem( 'lp:poster' ) || 'null' );
+		var p = JSON.parse( localStorage.getItem( 'lp:poster:2' ) || 'null' );
 		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3 ) return;
 	} catch ( e ) {}
 	var l = document.createElement( 'link' );
@@ -198,7 +198,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 <script>
 ( function () {
 	try {
-		var p = JSON.parse( localStorage.getItem( 'lp:poster' ) || 'null' );
+		var p = JSON.parse( localStorage.getItem( 'lp:poster:2' ) || 'null' );
 		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3 )
 			document.getElementById( 'stage' ).style.backgroundImage = 'url(' + p.src + ')';
 	} catch ( e ) {}
@@ -226,7 +226,9 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
       through it in 3D, and get the keys right after purchase.</p>
     <!-- The whole inventory, one click from the fold: it opens as a
          full-screen popup, with the scene switched off behind it. -->
-    <div class="heroact intro" style="--d:.45s"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a></div>
+    <div class="heroact intro" style="--d:.45s"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a>
+      <!-- a phone's thumb stick: slides the picture, lets go back to the middle -->
+      <div class="wpad hpad" id="heropad" role="presentation"><i></i></div></div>
     <!-- The building's own street doors: each one walks the visitor up to
          it and in, on foot (app.js "walking the building"). -->
     <p class="walkin intro" style="--d:.6s">Walk in: <a href="#walk-C1" data-walkin="1">Entrance 1</a> <a href="#walk-C2" data-walkin="2">Entrance 2</a> <a href="#walk-C3" data-walkin="3">Entrance 3</a></p>
@@ -710,6 +712,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
           A finished residential building in
           <span data-v="district">Todria</span>, <span data-v="city">Rustavi</span>.
           Keys right after purchase.</p>
+        <p class="by">Development by <a data-by href="https://systemctl.sh/en" target="_blank" rel="noopener noreferrer">systemctl</a></p>
       </div>
       <div>
         <h4>Sales office</h4>
@@ -741,7 +744,6 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
       <p>© <span id="year">2026</span> LP Group · ელპი ჯგუფი. Company details and privacy
         policy available at the sales office. Prices and availability are updated in real
         time; confirm with a manager before purchase.</p>
-      <p>Rendered live with three.js on WebGPU.</p>
     </div>
   </div>
 </footer>

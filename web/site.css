@@ -655,7 +655,17 @@ main>section#flats{padding-bottom:calc(clamp(56px,7vw,104px) + env(safe-area-ins
    the glass to itself. (The street only: the floor view has its own.) */
 @media (max-width:760px) and (orientation:portrait){
   #hero{justify-content:flex-end}
-  #hero .wrap{padding-bottom:calc(clamp(28px,5vh,56px) + env(safe-area-inset-bottom))}
+  #hero .wrap{padding-bottom:calc(clamp(20px,3vh,40px) + env(safe-area-inset-bottom))}
+  /* ...and everything in it a size down, so it ends under the building and
+     not across it (owner, 2026-12-16: "make the content smaller, it is on
+     the building"; the building itself is pinned higher, app.js
+     RAIL_PIN_Y_TALL) */
+  #hero .heroline{margin-bottom:10px; gap:8px 12px}
+  #hero h1{font-size:clamp(1.3rem,6.4vw,1.6rem)}
+  #hero .lead{margin-top:10px; font-size:14px; line-height:1.5}
+  #hero .heroact{margin-top:16px}
+  #hero .heroact .btn{min-height:46px; padding-block:0}
+  #hero .walkin{margin-top:12px; font-size:10.5px; letter-spacing:.06em; gap:14px 9px}
   body:not(.floorview) #hero::before{
     --f0:.94; --f1:.86; --f2:.5;
     --q1:38%; --q2:62%; --q3:84%;
@@ -1622,6 +1632,10 @@ form.lead-form.off{display:none}
 #foot .logo .wm small{color:var(--on-navy-dim)}
 #foot h4{font-size:10.5px; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy); margin-bottom:20px; font-weight:600}
 #foot a:hover{color:var(--amber)}
+/* the link to systemctl turns its brand green under the pointer, as on its other sites */
+#foot .by{margin-top:14px; font-size:12.5px}
+#foot .by a{color:inherit; text-decoration:underline; text-underline-offset:3px; transition:color .2s}
+#foot .by a:hover, #foot .by a:focus-visible{color:#2FC349}
 #foot ul{list-style:none; margin:0; padding:0; display:grid}
 #foot li{padding:8px 0; border-top:1px solid var(--on-navy-line)}
 /* a link is its whole row under a thumb, not a 20 px line of type in it */
@@ -1702,12 +1716,12 @@ html:not([data-lang]) #hero .wrap{animation:lang-wait 4s steps(1, end) both}
   font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
   color:var(--ink-50); transition:color .16s;
 }
-#head.onhero .lang button{color:var(--on-navy-dim)}
+#head.onhero:not(.solid) .lang button{color:var(--on-navy-dim)}
 .lang button:hover{color:var(--ink)}
-#head.onhero .lang button:hover{color:var(--on-navy)}
+#head.onhero:not(.solid) .lang button:hover{color:var(--on-navy)}
 .lang button[aria-current=true]{color:var(--ink); cursor:default; text-decoration:underline;
   text-underline-offset:4px; text-decoration-thickness:1.5px}
-#head.onhero .lang button[aria-current=true]{color:var(--on-navy)}
+#head.onhero:not(.solid) .lang button[aria-current=true]{color:var(--on-navy)}
 @media (max-width:900px){
   .lang{margin-left:auto; margin-right:2px}
   .lang button{padding:5px 5px}
@@ -1716,12 +1730,11 @@ html:not([data-lang]) #hero .wrap{animation:lang-wait 4s steps(1, end) both}
    them split the room and left it adrift in the middle of a tablet's header */
 @media (min-width:621px) and (max-width:900px){ .lang{margin-left:4px} }
 @media (max-width:1040px){ .lang button{min-width:44px; min-height:44px} }
-/* Scrolled 24 px the bar goes cream while it is still over the hero, and the
-   pair kept its on-navy cream: cream on cream until the hero had gone. */
-@media (max-width:1099px){
-  #head.onhero.solid .lang button{color:var(--ink-50)}
-  #head.onhero.solid .lang button[aria-current=true]{color:var(--ink)}
-}
+/* (Scrolled 24 px the bar goes cream while it is still over the hero, and
+   the pair kept its on-navy cream: cream on cream until the hero had gone.
+   Put right under 1100 px first and missed on the desk - owner, 2026-12-16,
+   "at some moment the languages cannot be seen" - so the on-navy colours
+   above are for the clear bar only, at every width.) */
 
 /* ------------------------------------------------------ the flat picker
    The building's real flats (web/flats.js): the chip rows, the list in the
@@ -1926,6 +1939,15 @@ body.ph .fdnotes{display:block}
   transition:transform .12s ease-out;
 }
 .wpad.held i{transition:none; background:var(--amber)}
+/* The hero's stick: a small one beside the button, on a touch screen only,
+   and only while the street is the picture. */
+.hpad{display:none}
+@media (pointer:coarse){
+  #hero .heroact{display:flex; align-items:center; justify-content:space-between; gap:14px}
+  .hpad{display:block; position:relative; bottom:auto; flex:none; width:68px; height:68px}
+  .hpad i{width:30px; height:30px; margin:-15px 0 0 -15px}
+  body.scene2 .hpad, body.floorview .hpad, body.walkview .hpad{display:none}
+}
 html.touch #walkhint{bottom:calc(150px + env(safe-area-inset-bottom))}
 /* the floor view's entrance labels are ways in too */
 .pent{pointer-events:auto; cursor:pointer; border:0; font-family:inherit}

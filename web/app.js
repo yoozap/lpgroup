@@ -4731,6 +4731,8 @@ function lvInstallApi( LP ) {
 		 * says the page has them on the screen. */
 		walkStick: ( x, y ) => { bwPad.r = + x || 0; bwPad.f = + y || 0; invalidate( 2 ); },
 		walkTurn: ( x, y ) => { bwPad.tx = + x || 0; bwPad.ty = + y || 0; invalidate( 2 ); },
+		/* The hero's own stick, each -1..1 with up and right positive; 0, 0 is the thumb lifted. */
+		heroNudge: ( x, y ) => { nudge.tx = + x || 0; nudge.ty = + y || 0; invalidate( 2 ); },
 		set walkPads( v ) { bwPad.on = !! v; if ( bwPad.on ) bwTouch = null; },
 		get walkPads() { return bwPad.on; },
 		get walking() { return bwOn; },
@@ -7406,6 +7408,29 @@ const RAIL_SWING = 0.0;      // degrees the aim is turned left (building right)
  * tenth of the frame lower, and a fraction keeps that proportion whatever
  * shape the window is. `?pin=0.16` puts it back where it was. */
 const RAIL_PIN_Y = + ( __q.get( 'pin' ) ?? 0.26 );
+/* ...and on a phone held upright, higher: the page's words lie under the
+ * building there, not beside it, and at 0.26 they lay ON it - the headline
+ * across the terrace and the lower storeys (owner, 2026-12-16, with a
+ * screenshot). 0.15 is just under the header. `?pintall=0.26` puts it back. */
+const RAIL_PIN_Y_TALL = + ( __q.get( 'pintall' ) ?? ( __q.get( 'pin' ) ?? 0.15 ) );
+const railPinY = () => frameAspect() < 0.7 ? RAIL_PIN_Y_TALL : RAIL_PIN_Y;
+/* The phone's hero stick (site.js `#heropad`): the picture slides under the
+ * thumb - right to see what is to the right, up to see what is above - and
+ * comes back to the middle when the thumb lifts. It is the lens that moves
+ * (the same shift and pan that pin the building), so the camera, the sweep
+ * and the fit are none of them disturbed. NDC at full throw. */
+const NUDGE_X = 0.8, NUDGE_Y = 0.5;
+const nudge = { x: 0, y: 0, tx: 0, ty: 0 };
+function nudgeStep( dt ) {
+	if ( ! ( nudge.x || nudge.y || nudge.tx || nudge.ty ) ) return;
+	if ( ! railOn() || sceneNo !== 1 || railBusy || tweens.length ) return;
+	const k = 1 - Math.exp( - Math.min( 0.05, dt || 0.016 ) * 9 );
+	nudge.x += ( nudge.tx - nudge.x ) * k; nudge.y += ( nudge.ty - nudge.y ) * k;
+	if ( Math.abs( nudge.tx - nudge.x ) < 1e-3 ) nudge.x = nudge.tx;
+	if ( Math.abs( nudge.ty - nudge.y ) < 1e-3 ) nudge.y = nudge.ty;
+	railPin();
+	invalidate( nudge.x === nudge.tx && nudge.y === nudge.ty ? SETTLE : 2 );
+}
 /* ...and where across the window that corner stands, as a fraction of the
  * width. Pinning it is what keeps the gap between the type and the building
  * the same all the way round: the camera orbits, the composition does not. */
@@ -7537,7 +7562,7 @@ function railFit( p, orb ) {
 function railAim( p, out ) {
 	const c = railCorner( p );
 	if ( ! c ) return out;
-	const wantY = 1 - 2 * RAIL_PIN_Y;
+	const wantY = 1 - 2 * railPinY();
 	const wantX = railPinX * 2 - 1;
 	const ty = Math.tan( FOV_Y * Math.PI / 360 );
 	_aimD.set( c[ 0 ], c[ 1 ], c[ 2 ] ).sub( p ).normalize();
@@ -7564,8 +7589,8 @@ function railPin() {
 	camera.updateMatrixWorld( true );
 	camera.matrixWorldInverse.copy( camera.matrixWorld ).invert();
 	const base = _pinV.set( c[ 0 ], c[ 1 ], c[ 2 ] ).project( camera );
-	const wantY = 1 - 2 * RAIL_PIN_Y;
-	const wantX = railPinX * 2 - 1;
+	const wantY = 1 - 2 * railPinY() - nudge.y * NUDGE_Y;
+	const wantX = railPinX * 2 - 1 - nudge.x * NUDGE_X;
 	camera.lensShift = Math.max( - 1.2, Math.min( 1.2, base.y - wantY ) );
 	camera.lensPan = Math.max( - 0.9, Math.min( 0.9, wantX - base.x ) );
 	camera.updateProjectionMatrix();
@@ -7591,7 +7616,7 @@ function railLens( p, q ) {
 	_plcam.matrixWorldInverse.copy( _plcam.matrixWorld ).invert();
 	const base = _pinV.set( c[ 0 ], c[ 1 ], c[ 2 ] ).project( _plcam );
 	return {
-		shift: Math.max( - 1.2, Math.min( 1.2, base.y - ( 1 - 2 * RAIL_PIN_Y ) ) ),
+		shift: Math.max( - 1.2, Math.min( 1.2, base.y - ( 1 - 2 * railPinY() ) ) ),
 		pan: Math.max( - 0.9, Math.min( 0.9, ( railPinX * 2 - 1 ) - base.x ) ),
 	};
 }
@@ -11183,7 +11208,8 @@ function openShow( keep ) {
 		const save = () => c.toBlob( ( b ) => {
 			if ( ! b || b.size > 2.5e6 ) return;
 			const fr = new FileReader();
-			fr.onload = () => { try { localStorage.setItem( 'lp:poster', JSON.stringify( { w, h, src: fr.result } ) ); } catch ( e ) {} };
+			// (the key carries a number: raise it when the opening pose or the model changes, or a window opens on its old still once more)
+			fr.onload = () => { try { localStorage.removeItem( 'lp:poster' ); localStorage.setItem( 'lp:poster:2', JSON.stringify( { w, h, src: fr.result } ) ); } catch ( e ) {} };
 			fr.readAsDataURL( b );
 		}, 'image/webp', 0.86 );
 		if ( window.requestIdleCallback ) requestIdleCallback( save, { timeout: 5000 } );
@@ -11209,6 +11235,7 @@ function frame() {
 	if ( controls.enabled ) controls.update();
 	else if ( fly.enabled ) fly.update( dt );
 	railStep( dt );
+	nudgeStep( dt );
 	const floorMoved = floorStep( dt );
 	// the real building's storey bands, and its floor view's dials
 	const bandMoved = FLAT_GONE ? lvBandStep( dt ) : false;

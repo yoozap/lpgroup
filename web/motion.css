@@ -25,8 +25,16 @@
   .mo #hero .intro{opacity:1; transform:none; animation:mo-fade .4s ease-in-out backwards; animation-delay:0s}
   .mo #hero h1.intro{animation:none}
   .mo #hero .lead.intro{animation-delay:.3s}
-  .mo #hero .heroact.intro{animation-name:mo-pop; animation-delay:.4s}
+  /* the button itself grows from nine tenths and fades in - on its own
+     middle, not the row's, which only slid it sideways */
+  .mo #hero .heroact.intro{animation:none}
+  .mo #hero .heroact.intro .btn{animation:mo-pop .4s ease-in-out .4s backwards}
+  html:not([data-lang]) #hero .heroact.intro .btn{animation-play-state:paused}
   .mo #hero .walkin.intro{animation-delay:.5s}
+  /* ...all of it held on its first frame until the page is free to draw it
+     (`go`, motion.js) */
+  .mo:not(.go) #hero .intro, .mo:not(.go) #hero .intro .btn,
+  .mo:not(.go) #hero h1 .ln > span{animation-play-state:paused}
   @keyframes mo-nav{ from{opacity:0; transform:translateY(-100%)} }
   @keyframes mo-line{ from{transform:translateY(120%)} }
   @keyframes mo-fade{ from{opacity:0} }

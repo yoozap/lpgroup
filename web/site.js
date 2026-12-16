@@ -866,6 +866,9 @@ function heroScene() {
 	const lpCall = ( f, x, y ) => { const lp = window.LP; if ( lp && typeof lp[ f ] === 'function' ) lp[ f ]( x, y ); };
 	const padDrops = HANDHELD ? [ stick( $( '#wpad-move' ), ( x, y ) => lpCall( 'walkStick', x, y ) ),
 		stick( $( '#wpad-look' ), ( x, y ) => lpCall( 'walkTurn', x, y ) ) ] : [];
+	/* ...and the hero's, on a phone: it slides the picture and lets go back
+	 * to the middle (app.js `heroNudge`). */
+	if ( $( '#heropad' ) ) padDrops.push( stick( $( '#heropad' ), ( x, y ) => lpCall( 'heroNudge', x, y ) ) );
 	const padsDrop = () => { for ( const d of padDrops ) d(); };
 	addEventListener( 'blur', padsDrop );
 	document.addEventListener( 'visibilitychange', () => { if ( document.hidden ) padsDrop(); } );
@@ -1743,7 +1746,9 @@ function form() {
 function reveal() {
 	const still = matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
 	// the hero's entrance has played: see `.intro` in site.css
-	setTimeout( () => $$( '#hero .intro' ).forEach( n => n.classList.remove( 'intro' ) ), 1900 );
+	// (with motion.js the opening waits for the page to be free to draw it, and motion.js takes the class off)
+	if ( ! document.documentElement.classList.contains( 'mo' ) )
+		setTimeout( () => $$( '#hero .intro' ).forEach( n => n.classList.remove( 'intro' ) ), 1900 );
 	/* motion.js has the entrances now (they follow the scroll, both ways);
 	 * what is left here is the figures, which count up as their block's
 	 * first piece comes. Without it - an old browser - the timed reveal below. */
@@ -1847,6 +1852,8 @@ function setLang( to, keep = true, route = true ) {
 	applyTitleFont();
 	$$( '#lang button' ).forEach( b =>
 		b.setAttribute( 'aria-current', String( b.dataset.lang === to ) ) );
+	// the maker's own site is opened in the language this page is read in
+	$$( 'a[data-by]' ).forEach( a => { a.href = 'https://systemctl.sh/' + ( to === 'ka' ? 'ka' : 'en' ); } );
 	if ( keep ) keepLang( to );
 	// whatever the page drew for itself is in the other language now
 	if ( was && was !== to ) { redraw(); applyTitleFont(); }

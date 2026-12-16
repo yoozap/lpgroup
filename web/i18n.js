@@ -270,7 +270,6 @@ export const KA = {
 	'Follow': 'გამოგვყევით',
 	'Facebook': 'Facebook',
 	'The render, in detail': 'რენდერი დეტალურად',
-	'Rendered live with three.js on WebGPU.': 'რეალურ დროში დარენდერებულია three.js-ით WebGPU-ზე.',
 
 	/* -------------------------------------------- what the pointer hears */
 	'LP Group, home': 'ელპი ჯგუფი, მთავარი',

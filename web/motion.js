@@ -39,14 +39,37 @@
 		 * headline by the markup it finds the first time it looks, and a
 		 * headline wrapped before that stayed English on the Georgian page.
 		 * Until then it is held back (motion.css), not shown and shown again. */
-		const go = () => {
+		const lined = () => {
 			wrap(); h1.classList.add( 'lined' );
 			new MutationObserver( wrap ).observe( h1, { childList: true } );
-			setTimeout( () => root.classList.add( 'entered' ), 2000 );
 		};
-		if ( document.readyState === 'loading' ) addEventListener( 'DOMContentLoaded', go ); else go();
-		setTimeout( () => root.classList.add( 'entered' ), 4000 );   // whatever happens, the headline is not left hidden
+		if ( document.readyState === 'loading' ) addEventListener( 'DOMContentLoaded', lined ); else lined();
 	}
+	/* The opening plays when the page can draw it. The scene's start holds
+	 * this thread for a second and more just as the page opens, and an
+	 * entrance timed from the first paint ran out behind it: the headline,
+	 * the lead and the button all simply appeared when the thread came back
+	 * (owner: "the hero button must scale .9 to 1 and fade on enter" - it
+	 * did, unseen). So the entrance is held on its first frame (motion.css,
+	 * `:not(.go)`) until the scene is up, and at 3 s whatever happens. */
+	if ( ! reduce ) {
+		let gone = false;
+		const go = () => {
+			if ( gone ) return;
+			gone = true;
+			root.classList.add( 'go' );
+			setTimeout( () => {
+				root.classList.add( 'entered' );
+				document.querySelectorAll( '#hero .intro' ).forEach( ( n ) => n.classList.remove( 'intro' ) );
+			}, 1600 );
+		};
+		/* "Free" was first read off the frames themselves - two in a row on
+		 * time - and that was fooled: the page is free for a quarter of a
+		 * second before the scene's long task (1.2 s, measured) begins. The
+		 * scene says when it is up (`lp:ready`), so that is the moment. */
+		addEventListener( 'lp:ready', () => requestAnimationFrame( () => requestAnimationFrame( go ) ), { once: true } );
+		setTimeout( go, 3000 );
+	} else root.classList.add( 'go', 'entered' );
 
 	/* ------------------------------------------------------ the drawings
 	 * 160 x 160 each, drawn in the page's own colours (classes, so a navy
