@@ -232,6 +232,8 @@ if ( EMBED ) {
 	const hold = () => { scrollHoldUntil = performance.now() + SCROLL_HOLD; };
 	addEventListener( 'scroll', hold, { passive: true } );
 	addEventListener( 'wheel', hold, { passive: true, capture: true } );
+	// ...and a finger: on a phone the scroll event is likewise the end of the wait
+	addEventListener( 'touchmove', hold, { passive: true, capture: true } );
 }
 const scrollHeld = () => scrollHoldUntil > 0 && ! bwOn && performance.now() < scrollHoldUntil;
 /* ------------------------------------------------------------ moving shot
@@ -342,6 +344,27 @@ const PHONE_PREWARM_MS = 4000;       // the storeys start warming this long afte
 const IS_PHONE = DEVICE.pinned !== 'full' && ( __q.get( 'phone' ) === '1' || /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent )
 	|| ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
 	|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 ) );
+/* When a finger last moved the page. A phone's first act is to scroll, and
+ * the scene's start is seconds of main thread in long pieces (the model's
+ * parse, the weld, the shaders' text): whichever piece began under the finger
+ * was a scroll that would not move. So on a phone no piece of the boot BEGINS
+ * while the page is moving - each waits for it to rest (`scrollRest`, 4 s at
+ * most) - and nothing is started by the scroll itself. `?scrollgate=0`. */
+let lastScrollAt = 0;
+{
+	const moved = () => { lastScrollAt = performance.now(); };
+	addEventListener( 'scroll', moved, { passive: true } );
+	addEventListener( 'touchmove', moved, { passive: true } );
+	addEventListener( 'wheel', moved, { passive: true, capture: true } );
+}
+// (a desk too: there it is the wheel's first turn that the start fell under)
+const SCROLL_GATE = document.body.dataset.embed === '1' && __q.get( 'scrollgate' ) !== '0';
+async function scrollRest() {
+	if ( ! SCROLL_GATE ) return;
+	const t0 = performance.now();
+	while ( performance.now() - lastScrollAt < 250 && performance.now() - t0 < 4000 )
+		await new Promise( ( r ) => setTimeout( r, 80 ) );
+}
 let floorMiss = 0;
 function deviceRungs( why ) {
 	if ( DEVICE.rungs || DEVICE.pinned === 'full' ) return;
@@ -1227,6 +1250,7 @@ async function init() {
 	scene.add( hemi );
 
 	// ------------------------------------------------------------- model
+	await scrollRest();
 	step( 30, 'loading geometry' );
 	const draco = new DRACOLoader().setDecoderPath(
 		'./vendor/three/examples/jsm/libs/draco/' );
@@ -1274,6 +1298,7 @@ async function init() {
 	 * takes its worker pool and its wasm module with it. `loadFlat` does it
 	 * once the flat is in. */
 
+	await scrollRest();
 	step( 64, 'shading surfaces' );
 	meta = await metaReq;
 	adoptPlan( meta );               // the plan the build measured, not our copy
@@ -1295,6 +1320,7 @@ async function init() {
 	applyMaterials( gltf.scene, materials );
 	scene.add( gltf.scene );
 
+	await scrollRest();
 	step( 76, 'batching draw calls' );
 	optimise( gltf.scene );
 	// what the floor view needs to draw the storey as a plan: the row's own
@@ -1305,6 +1331,7 @@ async function init() {
 
 	// ------------------------------------------------------------- post
 	const lateStreet = streetLateHide();
+	await scrollRest();
 	step( 88, 'compiling shaders' );
 	buildPipeline();
 
@@ -1450,17 +1477,21 @@ async function init() {
 			 * was the tap that OPENS the storey, so the storey, the cores and
 			 * the furniture were fetched, welded and compiled inside the very
 			 * flight they were for (owner, 2026-12-16: "the animation jams on
-			 * phones when I go into a storey"). There the first touch or
-			 * scroll anywhere on the page is the intent, and a visitor who
-			 * only looks gets it a few seconds after the street is up - warmed
-			 * in the frame (`lvWarmLive`), so the street does not stop for it.
-			 * `?phonewarm=0` is the old wait. */
+			 * phones when I go into a storey"). There it starts a few seconds
+			 * after the street is up - warmed in the frame (`lvWarmLive`), so
+			 * the street does not stop for it. `?phonewarm=0` is the old wait. */
 			if ( IS_PHONE && __q.get( 'phonewarm' ) !== '0' ) {
-				const go = () => lvPrewarm();
-				const once = { once: true, passive: true };
-				addEventListener( 'touchstart', go, once );
-				addEventListener( 'scroll', go, once );
-				setTimeout( go, PHONE_PREWARM_MS );
+				/* ...but never UNDER a scroll. For two hours this started on the
+				 * first touch or scroll, and that put a storey's parse and weld
+				 * on the page's first scroll (owner: "the first scroll on a
+				 * phone is very heavy"). It waits for the hero to be on the
+				 * glass and the page to have been still for a while. */
+				const quiet = () => {
+					if ( lvPrewarmed ) return;
+					if ( performance.now() - lastScrollAt < 1500 || scrollY > innerHeight * 0.6 || document.hidden ) return setTimeout( quiet, 500 );
+					lvPrewarm();
+				};
+				setTimeout( quiet, PHONE_PREWARM_MS );
 			}
 		}
 	}

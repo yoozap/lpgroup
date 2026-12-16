@@ -784,7 +784,7 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	function onDown( e ) { down = e.target.closest && e.target.closest( '#stage' ) ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; }
 	function onUp( e ) {
 		if ( down && Date.now() - down.t < 600 && Math.abs( e.clientX - down.x ) < 12 && Math.abs( e.clientY - down.y ) < 12 )
-			tap = { x: e.clientX, y: e.clientY, sy: window.scrollY, type: e.pointerType || 'mouse' };
+			{ tap = { x: e.clientX, y: e.clientY, sy: window.scrollY, type: e.pointerType || 'mouse' }; go(); }
 		down = null;
 	}
 	addEventListener( 'pointerdown', onDown, true ); addEventListener( 'pointerup', onUp, true );
@@ -804,11 +804,30 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	window.__sceneGo = go;                     // site.js wakes it when something is asked of the scene
 	// asked for outright, or an address that IS a 3D view
 	if ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) return go();
-	[ 'pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown', 'scroll' ].forEach( function ( e ) {
-		addEventListener( e, go, { once: true, passive: true, capture: true } );
-	} );
-	if ( document.readyState === 'complete' ) setTimeout( go, 3500 );
-	else addEventListener( 'load', function () { setTimeout( go, 3500 ); } );
+	/* ...but not a scroll, and not the wheel. Started by the first movement
+	 * of any kind, the whole of the scene's start landed on the page's first
+	 * scroll - which on a phone IS the first movement (owner, 2026-12-16:
+	 * "the first scroll is very heavy, as if something holds it - on the
+	 * desktop too"). So a scroll starts nothing. The scene starts a moment
+	 * after the page has loaded, once the page is at rest, or at once on a
+	 * tap or a click on the building (`onUp`) or a key; and app.js holds each
+	 * piece of its start while the page is moving (`scrollRest`).
+	 * `?scenetouch=1` is the old rule. */
+	if ( /[?&]scenetouch=1/.test( location.search ) ) {
+		[ 'pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown', 'scroll' ].forEach( function ( e ) {
+			addEventListener( e, go, { once: true, passive: true, capture: true } );
+		} );
+		if ( document.readyState === 'complete' ) setTimeout( go, 3500 );
+		else addEventListener( 'load', function () { setTimeout( go, 3500 ); } );
+		return;
+	}
+	var moved = 0;
+	var mark = function () { moved = Date.now(); };
+	[ 'scroll', 'touchmove', 'wheel' ].forEach( function ( e ) { addEventListener( e, mark, { passive: true, capture: true } ); } );
+	addEventListener( 'keydown', go, { once: true, passive: true, capture: true } );
+	var rest = function () { if ( done ) return; if ( Date.now() - moved < 700 ) return setTimeout( rest, 250 ); go(); };
+	if ( document.readyState === 'complete' ) setTimeout( rest, 900 );
+	else addEventListener( 'load', function () { setTimeout( rest, 900 ); } );
 } )();
 </script>
 <!-- The language first, on its own. The first screen is held until its
