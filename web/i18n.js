@@ -111,6 +111,12 @@ export const KA = {
 	'<span data-v="frame">Monolithic reinforced-concrete frame</span>, <span data-v="insulation">100&nbsp;mm mineral-wool facade insulation</span>, <span data-v="windows">REHAU double-glazed windows</span>. Quality you can check with your own eyes.':
 		'<span data-v="frame"></span>, <span data-v="insulation"></span>, <span data-v="windows"></span>. ხარისხი, რომელსაც საკუთარი თვალით შეამოწმებთ.',
 	'Smart layouts': 'გააზრებული გეგმარება',
+	'Functionally planned spaces that make the most of every square metre.':
+		'ფუნქციურად დაგეგმარებული სივრცეები, ფართობის მაქსიმალურად ეფექტური ათვისება.',
+	'Offices · second floor': 'ოფისები · მეორე სართული',
+	'Modern commercial and office spaces with an open terrace': 'თანამედროვე კომერციული-საოფისე სივრცეები ღია ტერასით',
+	'A modern working environment, natural light and a spacious terrace: room for business and for new opportunities.':
+		'თანამედროვე სამუშაო გარემო, ბუნებრივი განათება და ვრცელი ტერასა — სივრცე ბიზნესისთვის და ახალი შესაძლებლობებით.',
 	'Bright rooms, no wasted corridors, <span data-v="balconyLine">a balcony in every flat</span>.':
 		'ნათელი ოთახები, უსარგებლო დერეფნების გარეშე, <span data-v="balconyLine"></span>.',
 	'Everything you need, a short walk away': 'ყველაფერი საჭირო — ფეხით სავალ მანძილზე',
@@ -158,8 +164,8 @@ export const KA = {
 	'Shops downstairs': 'მაღაზიები პირველ სართულზე',
 	'<span data-v="shopsLine">Pharmacy and a grocery</span> on the ground floor.':
 		'<span data-v="shopsLine"></span> პირველ სართულზე.',
-	'Flats are delivered in <b data-v="condition">white frame</b> condition.':
-		'ბინები გადაეცემა <b data-v="condition"></b> მდგომარეობაში.',
+	'Flats are delivered in <b data-v="condition">green frame</b> condition.':
+		'ბინები გადაეცემა <b data-v="condition"></b>ს მდგომარეობაში.',
 
 	/* ---------------------------------------------------------- prices */
 	'Prices &amp; payment': 'ფასები და გადახდა',
@@ -228,6 +234,7 @@ export const KA = {
 		'დიახ. შენობა დასრულებულია. ხელშეკრულების გაფორმებისა და გადახდის შემდეგ იღებთ გასაღებს.',
 	'What condition are the flats in?': 'რა მდგომარეობაში გადაეცემა ბინები?',
 	'White frame.': 'თეთრი კარკასი.',
+	'Green frame.': 'მწვანე კარკასი.',
 	'Can I pay in instalments?': 'შესაძლებელია თუ არა განვადება?',
 	'Yes: <span data-v="downPct">30</span>% down and the rest over <span data-v="months">24</span> months, at 0% interest.':
 		'დიახ: <span data-v="downPct"></span>% პირველადი შენატანი და დანარჩენი <span data-v="months"></span> თვეში, 0% პროცენტით.',
@@ -303,6 +310,7 @@ export const KA = {
 	'REHAU double-glazed windows': 'REHAU-ს ორმაგი შემინვის ფანჯრები',
 	'a balcony in every flat': 'აივანი ყველა ბინაში',
 	'white frame': 'თეთრი კარკასი',
+	'green frame': 'მწვანე კარკასი',
 	/* One line each side on purpose: an object KEY cannot be built out of
 	 * two string literals and a plus, which is how the rest of this file
 	 * would have wrapped it. */

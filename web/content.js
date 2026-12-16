@@ -76,9 +76,8 @@ export const SITE = {
 	lifts: 'Torch',                          // the owner's word, 2026-12-16
 	// every one of the 191 drawn flats has a balcony or a loggia of its own
 	balconyLine: 'a balcony or loggia in every flat',
-	condition: ph( 'white frame' ),
-	conditionLong: ph( 'White frame: plastered walls, screed floors, wiring and plumbing brought to every room, '
-		+ 'glazed windows and a steel entrance door. Ready for your own finish.' ),
+	condition: 'green frame',                // the owner's word, 2026-12-16
+	conditionLong: 'Green frame.',
 	parkingLine: `Yes - ${ BUILDING.parkingUnderground } underground spaces on level -1, and ${ BUILDING.parkingOutdoor } outdoor spaces around the building.`,
 	shopsLine: ph( 'Pharmacy and a grocery' ),
 
@@ -154,12 +153,14 @@ const realImg = ( a ) =>
 	a.inner === 78.8 && a.balcony === 9.6 ? IMG_TWO
 		: a.inner === 48.3 && a.balcony === 3.9 ? IMG_ONE : null;
 
-/* Rates are the sales office's, not the architect's: placeholders. */
+/* Rates are the sales office's, not the architect's. The owner's figure,
+ * 2026-12-16: $1100 a square metre, every type, every floor. The panel's own
+ * list still replaces a flat's price when it has one (applyInventory). */
 const TYPE_DEF = [
-	{ key: 'studio', rooms: 0, label: 'Studio', rate: ph( 905 ), img: IMG_ONE },
-	{ key: 'one', rooms: 1, label: '1-bedroom', rate: ph( 880 ), img: IMG_ONE },
-	{ key: 'two', rooms: 2, label: '2-bedroom', rate: ph( 835 ), img: IMG_TWO },
-	{ key: 'three', rooms: 3, label: '3-bedroom', rate: ph( 800 ), img: IMG_TWO },
+	{ key: 'studio', rooms: 0, label: 'Studio', rate: ph( 1100 ), img: IMG_ONE },
+	{ key: 'one', rooms: 1, label: '1-bedroom', rate: ph( 1100 ), img: IMG_ONE },
+	{ key: 'two', rooms: 2, label: '2-bedroom', rate: ph( 1100 ), img: IMG_TWO },
+	{ key: 'three', rooms: 3, label: '3-bedroom', rate: ph( 1100 ), img: IMG_TWO },
 ];
 
 export const FLATS = PLAN_FLATS.map( ( p ) => {
@@ -167,7 +168,7 @@ export const FLATS = PLAN_FLATS.map( ( p ) => {
 	const fl = p.floor;
 	// a flat is worth more the higher it stands, and the top two floors
 	// carry a view premium - the sales office's rule, a placeholder here
-	const lift = 1 + ( fl - 1 ) * 0.0075 + ( fl >= 8 ? 0.03 : 0 );
+	const lift = 1;                           // (was a guess of 0.75% a floor and a view premium; the owner gave one figure)
 	const price = Math.round( p.area.total * t.rate.v * lift / 100 ) * 100;
 	const status = FOR_SALE.has( p.n ) ? 'available' : 'sold';
 	const img = realImg( p.area );
