@@ -73,7 +73,7 @@ export const SITE = {
 	frame: ph( 'Monolithic reinforced-concrete frame' ),
 	insulation: ph( '100 mm mineral-wool facade insulation' ),
 	windows: ph( 'REHAU double-glazed windows' ),
-	lifts: ph( 'Şahin' ),
+	lifts: 'Torch',                          // the owner's word, 2026-12-16
 	// every one of the 191 drawn flats has a balcony or a loggia of its own
 	balconyLine: 'a balcony or loggia in every flat',
 	condition: ph( 'white frame' ),

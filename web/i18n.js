@@ -152,7 +152,7 @@ export const KA = {
 	'Courtyard &amp; playground': 'ეზო და საბავშვო მოედანი',
 	'Children play in sight of your windows.': 'ბავშვები თქვენი ფანჯრიდან დანახვად მანძილზე თამაშობენ.',
 	'Modern lifts': 'თანამედროვე ლიფტები',
-	'<span data-v="lifts">Şahin</span>, quiet and fast.': '<span data-v="lifts"></span> — ჩუმი და სწრაფი.',
+	'<span data-v="lifts">Torch</span>, quiet and fast.': '<span data-v="lifts"></span> — ჩუმი და სწრაფი.',
 	'Storage rooms': 'სათავსოები',
 	'Space for bikes, tyres and seasonal things.': 'ადგილი ველოსიპედების, საბურავებისა და სეზონური ნივთებისთვის.',
 	'Shops downstairs': 'მაღაზიები პირველ სართულზე',
