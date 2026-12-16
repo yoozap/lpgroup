@@ -1330,6 +1330,9 @@ body.floorview.flatview .planpager{display:none}
 #boot::before{
   content:""; position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px;
   border-radius:50%; border:2px solid rgba(255,248,239,.3); border-top-color:var(--amber);
+  /* on a navy disc of its own: over the trees and the pale street the bare
+     ring could not be found */
+  background:rgba(9,20,38,.6); box-shadow:0 0 0 10px rgba(9,20,38,.6);
   animation:bootspin .8s linear infinite;
 }
 #boot.gone::before{animation:none}
