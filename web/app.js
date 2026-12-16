@@ -2096,7 +2096,10 @@ function hoodWeld( gltf ) {
  * pipelines gathered while the frame goes on drawing. The building, the
  * street and the sky are what the veil lifts on, and nothing is dropped:
  * a second later the picture is the same one. `?late=0` / `?late=1`. */
-const LATE_STREET = /^(int_|shop_interior$|sign_metal$|pole_metal$|neon_|road_paint$|soil$|grass$|foliage|bark$|canopy_fabric$|glass_blind$)/;
+/* (2026-12-16, six more: the lit panes, the shop glass and the slots, the dark
+ * metalwork, the reveals and the classical stone - none of them a surface the
+ * opening frame is read by.) */
+const LATE_STREET = /^(int_|shop_interior$|sign_metal$|pole_metal$|neon_|road_paint$|soil$|grass$|foliage|bark$|canopy_fabric$|glass_blind$|glass_lit$|glass_shop$|glass_slot$|metal_dark$|reveal_dark$|stone_classical$)/;
 function streetLateHide() {
 	/* ...and since 2026-12-16 a desk too (owner: "the first refresh is too
 	 * long - use lazy loading"): on a first visit the opening frame was 124
@@ -2746,7 +2749,7 @@ function batchInto( root, only ) {
  * ...and where the head could ask for them, the phone is sent files in which
  * this has already been done (tools/phone_glb.mjs, `window.__glbThin`), so
  * the leaves that go are never downloaded either; this is then the fallback. */
-const LEAF_KEEP = __q.has( 'leaf' ) ? + __q.get( 'leaf' ) : IS_PHONE && ! window.__glbThin ? 0.5 : 1;
+const LEAF_KEEP = __q.has( 'leaf' ) ? + __q.get( 'leaf' ) : window.__glbThin ? 1 : IS_PHONE ? 0.5 : 1;
 const IS_LEAF = /^foliage/;
 function thinLeaves( geo, keep ) {
 	const ix = geo.index, P = geo.attributes.position;

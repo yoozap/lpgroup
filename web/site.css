@@ -1323,6 +1323,18 @@ body.floorview.flatview .planpager{display:none}
   color:var(--on-navy); text-align:center; padding:24px; transition:opacity .6s;
 }
 #boot.gone{opacity:0}
+/* ...and one small sign that the still is not the whole of it (owner,
+   2026-12-16: "put a very little loader in the middle of the loader image, to
+   understand that it is loading"): a 22 px ring in the middle of the picture,
+   gone with the veil when the scene takes the still's place. */
+#boot::before{
+  content:""; position:absolute; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px;
+  border-radius:50%; border:2px solid rgba(255,248,239,.3); border-top-color:var(--amber);
+  animation:bootspin .8s linear infinite;
+}
+#boot.gone::before{animation:none}
+#boot:has(#booterr:not(:empty))::before{display:none}
+@keyframes bootspin{to{transform:rotate(360deg)}}
 #boot .t, #boot .b{display:none}
 #boot:has(#booterr:not(:empty)){background:var(--navy)}
 #boot:has(#booterr:not(:empty)) .t{display:block}

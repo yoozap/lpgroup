@@ -95,8 +95,12 @@ const io = new NodeIO()
 		'draco3d.encoder': await draco3d.createEncoderModule(),
 	} );
 
-for ( const name of [ 'scene-street', 'scene-hood' ] ) {
-	const src = path.join( HERE, 'web', name + '.glb' ), out = path.join( HERE, 'web', name + '-m.glb' );
+/* -m is what a phone is sent; scene-hood-t is the neighbourhood for a desk,
+ * which since 2026-12-16 takes the thinned street too (owner: "send desktop
+ * the lighter model") but keeps the whole city: leaves thinned, no block
+ * taken away. */
+for ( const [ name, tag ] of [ [ 'scene-street', 'm' ], [ 'scene-hood', 'm' ], [ 'scene-hood', 't' ] ] ) {
+	const src = path.join( HERE, 'web', name + '.glb' ), out = path.join( HERE, 'web', name + '-' + tag + '.glb' );
 	const doc = await io.read( src );
 	let was = 0, now = 0;
 	const seen = new Set();
@@ -114,7 +118,7 @@ for ( const name of [ 'scene-street', 'scene-hood' ] ) {
 	 * thirds of the file's nodes, all of it behind the row that faces the
 	 * building. The phone keeps the eight that face it. */
 	let gone = 0;
-	if ( name === 'scene-hood' ) {
+	if ( name === 'scene-hood' && tag === 'm' ) {
 		for ( const node of doc.getRoot().listNodes() )
 			if ( BACK_ROW.test( node.getName() ) ) { node.dispose(); gone ++; }
 		for ( const mesh of doc.getRoot().listMeshes() )
@@ -131,5 +135,5 @@ for ( const name of [ 'scene-street', 'scene-hood' ] ) {
 		quantizationBits: { POSITION: 14, NORMAL: 10, COLOR: 8, TEX_COORD: 12, GENERIC: 12 } } );
 	await io.write( out, doc );
 	const kb = ( f ) => ( fs.statSync( f ).size / 1024 ).toFixed( 0 );
-	console.log( `${ name }: leaves ${ was } -> ${ now } triangles${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
+	console.log( `${ name }-${ tag }: leaves ${ was } -> ${ now } triangles${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
 }
