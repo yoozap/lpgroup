@@ -19,11 +19,15 @@ RUN npm install -g esbuild@0.28.1 \
 # (Cloudflare) hands every .js/.css/.json to browsers with max-age=14400
 # whatever nginx says - so a deploy reached nobody for four hours, and the
 # owner's phone ran yesterday's app.js. Every reference to one of the site's
-# own top-level files is stamped here with a hash of the code and the models:
+# own top-level files is stamped here with a hash of the code:
 # a new build is a new address. The document itself is no-cache, so it always
 # names the current one. (Vendored three.js, under ./vendor/, is left alone.)
-RUN V=$(cat *.js *.css *.glb | md5sum | cut -c1-10) \
- && sed -i -E "s#(\./[A-Za-z0-9_-]+\.(js|css|json|glb))(['\"\`])#\1?v=$V\3#g" *.html *.js \
+# The models are stamped each with its OWN hash, not the code's: stamped with
+# the code they were a new address on every deploy, and every visitor fetched
+# 3 MB of unchanged geometry again after each one.
+RUN for f in *.glb; do h=$(md5sum "$f" | cut -c1-10); sed -i "s#\./$f\(['\"\`]\)#./$f?v=$h\1#g" *.html *.js; done \
+ && V=$(cat *.js *.css *.json | md5sum | cut -c1-10) \
+ && sed -i -E "s#(\./[A-Za-z0-9_-]+\.(js|css|json))(['\"\`])#\1?v=$V\3#g" *.html *.js \
  && echo "stamped $V"
 
 FROM nginx:1.27-alpine

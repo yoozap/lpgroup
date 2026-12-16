@@ -136,7 +136,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 } )();
 };
 if ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) window.__sceneFetch();
-else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sceneFetch, 1400 ); } );
+else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sceneFetch, 300 ); } );
 </script>
 <link rel="stylesheet" href="./motion.css">
 </head>

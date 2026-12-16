@@ -2098,7 +2098,12 @@ function hoodWeld( gltf ) {
  * a second later the picture is the same one. `?late=0` / `?late=1`. */
 const LATE_STREET = /^(int_|shop_interior$|sign_metal$|pole_metal$|neon_|road_paint$|soil$|grass$|foliage|bark$|canopy_fabric$|glass_blind$)/;
 function streetLateHide() {
-	const on = __q.has( 'late' ) ? __q.get( 'late' ) === '1' : DEVICE.mobile;
+	/* ...and since 2026-12-16 a desk too (owner: "the first refresh is too
+	 * long - use lazy loading"): on a first visit the opening frame was 124
+	 * pipelines and 8 s of the driver compiling them, measured on the live
+	 * site, where a refresh with them cached is 0.6 s. The trees and the
+	 * small things land a moment after the veil there as well. */
+	const on = __q.has( 'late' ) ? __q.get( 'late' ) === '1' : true;
 	if ( ! on || ! PIPES || ! EMBED ) return null;
 	const lots = new Map();
 	const seen = ( o ) => { for ( let p = o; p; p = p.parent ) if ( ! p.visible ) return false; return true; };
