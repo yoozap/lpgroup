@@ -224,9 +224,7 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
       through it in 3D, and get the keys right after purchase.</p>
     <!-- The whole inventory, one click from the fold: it opens as a
          full-screen popup, with the scene switched off behind it. -->
-    <div class="heroact intro" style="--d:.45s"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a>
-      <!-- a phone's thumb stick: slides the picture, lets go back to the middle -->
-      <div class="wpad hpad" id="heropad" role="presentation"><i></i></div></div>
+    <div class="heroact intro" style="--d:.45s"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a></div>
     <!-- The building's own street doors: each one walks the visitor up to
          it and in, on foot (app.js "walking the building"). -->
     <p class="walkin intro" style="--d:.6s">Walk in: <a href="#walk-C1" data-walkin="1">Entrance 1</a> <a href="#walk-C2" data-walkin="2">Entrance 2</a> <a href="#walk-C3" data-walkin="3">Entrance 3</a></p>
@@ -766,6 +764,34 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 		var s = document.createElement( 'script' ); s.type = 'module'; s.src = './app.js';
 		document.head.appendChild( s );
 	}
+	/* A tap on the building that arrives before the scene does is kept and
+	 * played again once the scene is up - that tap is what started it, and
+	 * without this it was simply lost: the storey under the finger did not
+	 * open and the visitor had to find out to tap again (owner, 2026-12-16:
+	 * "tapping the floors does not work"). Only a tap, on the stage, with
+	 * the page not scrolled since. */
+	var tap = null, down = null;
+	function onDown( e ) { down = e.target.closest && e.target.closest( '#stage' ) ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; }
+	function onUp( e ) {
+		if ( down && Date.now() - down.t < 600 && Math.abs( e.clientX - down.x ) < 12 && Math.abs( e.clientY - down.y ) < 12 )
+			tap = { x: e.clientX, y: e.clientY, sy: window.scrollY, type: e.pointerType || 'mouse' };
+		down = null;
+	}
+	addEventListener( 'pointerdown', onDown, true ); addEventListener( 'pointerup', onUp, true );
+	addEventListener( 'lp:ready', function () {
+		removeEventListener( 'pointerdown', onDown, true ); removeEventListener( 'pointerup', onUp, true );
+		if ( ! tap ) return;
+		setTimeout( function () {
+			if ( Math.abs( window.scrollY - tap.sy ) > 4 ) return;
+			var el = document.elementFromPoint( tap.x, tap.y );
+			if ( ! el || ! el.closest( '#stage' ) ) return;
+			[ 'pointermove', 'pointerdown', 'pointerup', 'click' ].forEach( function ( n ) {
+				var o = { bubbles: true, cancelable: true, view: window, clientX: tap.x, clientY: tap.y, button: 0, buttons: n === 'pointerdown' ? 1 : 0, pointerId: 1, pointerType: tap.type, isPrimary: true };
+				el.dispatchEvent( n === 'click' ? new MouseEvent( n, o ) : new PointerEvent( n, o ) );
+			} );
+		}, 350 );
+	}, { once: true } );
+	window.__sceneGo = go;                     // site.js wakes it when something is asked of the scene
 	// asked for outright, or an address that IS a 3D view
 	if ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) return go();
 	[ 'pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown', 'scroll' ].forEach( function ( e ) {

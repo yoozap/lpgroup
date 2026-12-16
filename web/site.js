@@ -67,6 +67,27 @@ const m2 = ( v ) => Number( v ).toFixed( 1 );
  *   SCENE.walkFlat( f )       walk into flat f from its front door */
 const LP = () => window.LP || null;
 const FLOORS = SITE.floors;
+/* The scene is not on the page from the start any more (index.html's loader
+ * adds it on the first movement, or a few seconds in), and on a slow machine
+ * it is a long while coming. Anything asked of it before it is up used to be
+ * dropped without a word - an entrance clicked, a flat's "walk it", a storey
+ * - which is "it does not click at all". So the last thing asked is kept,
+ * the scene is woken, and the asking is done again the moment it says it is
+ * ready; the pointer shows that something is on its way. */
+let sceneUp = false, sceneAsk = null;
+addEventListener( 'lp:ready', () => {
+	sceneUp = true;
+	document.documentElement.classList.remove( 'scene-wait' );
+	const ask = sceneAsk; sceneAsk = null;
+	if ( ask ) setTimeout( ask, 200 );
+}, { once: true } );
+const sceneLater = ( ask ) => {
+	if ( sceneUp ) return false;
+	sceneAsk = ask;
+	document.documentElement.classList.add( 'scene-wait' );
+	if ( typeof window.__sceneGo === 'function' ) window.__sceneGo();
+	return true;
+};
 const SCENE = {
 	floorOf( d ) {
 		if ( ! d ) return 0;
@@ -96,6 +117,7 @@ const SCENE = {
 	canOpenFlat() { const lp = LP(); return !! ( lp && typeof lp.openFlat === 'function' ); },
 	openFlat( f ) {
 		const lp = LP();
+		if ( f && sceneLater( () => SCENE.openFlat( f ) ) ) return true;
 		if ( ! f || ! lp || typeof lp.openFlat !== 'function' ) return false;
 		try { return !! lp.openFlat( f.n ); } catch ( e ) { console.warn( 'openFlat', e ); return false; }
 	},
@@ -104,16 +126,19 @@ const SCENE = {
 	canWalk() { const lp = LP(); return !! ( lp && typeof lp.walk === 'function' ); },
 	walkIn( k ) {
 		const lp = LP();
+		if ( sceneLater( () => SCENE.walkIn( k ) ) ) return true;
 		if ( ! lp || typeof lp.entrance !== 'function' ) return false;
 		try { lp.entrance( k ); return true; } catch ( e ) { console.warn( 'entrance', e ); return false; }
 	},
 	walkFlat( f ) {
 		const lp = LP();
+		if ( f && sceneLater( () => SCENE.walkFlat( f ) ) ) return true;
 		if ( ! f || ! lp || typeof lp.walk !== 'function' ) return false;
 		try { lp.walk( { flat: f.n } ); return true; } catch ( e ) { console.warn( 'walk', e ); return false; }
 	},
 	openFloor( fl ) {
 		const lp = LP();
+		if ( sceneLater( () => SCENE.openFloor( fl ) ) ) return true;
 		if ( ! lp ) return false;
 		const level = 'L' + String( fl + 1 ).padStart( 2, '0' );
 		if ( typeof lp.openLevel === 'function' ) return !! lp.openLevel( level );

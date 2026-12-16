@@ -358,6 +358,8 @@ main{background:var(--navy-900)}
 #frame{position:relative; overflow:hidden; touch-action:none; width:100%; height:100%}
 /* (it takes a click now - see `frame` in site.js - and must not flash for it) */
 #frame{-webkit-tap-highlight-color:transparent}
+/* something was asked of the scene before it was up (site.js `sceneLater`) */
+html.scene-wait, html.scene-wait a, html.scene-wait button{cursor:progress}
 #frame canvas{display:block}
 /* Until the scene has drawn its first frame the stage shows a STILL of that
    frame, so the page opens on the building and not on a loading screen:
@@ -1956,15 +1958,8 @@ body.ph .fdnotes{display:block}
   transition:transform .12s ease-out;
 }
 .wpad.held i{transition:none; background:var(--amber)}
-/* The hero's stick: a small one beside the button, on a touch screen only,
-   and only while the street is the picture. */
-.hpad{display:none}
-@media (pointer:coarse){
-  #hero .heroact{display:flex; align-items:center; justify-content:space-between; gap:14px}
-  .hpad{display:block; position:relative; bottom:auto; flex:none; width:68px; height:68px}
-  .hpad i{width:30px; height:30px; margin:-15px 0 0 -15px}
-  body.scene2 .hpad, body.floorview .hpad, body.walkview .hpad{display:none}
-}
+/* (The hero had a small stick of its own beside the button for an hour. The
+   owner: "I must not see a joystick on a phone unless I am walking.") */
 html.touch #walkhint{bottom:calc(150px + env(safe-area-inset-bottom))}
 /* the floor view's entrance labels are ways in too */
 .pent{pointer-events:auto; cursor:pointer; border:0; font-family:inherit}
