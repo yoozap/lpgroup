@@ -1335,6 +1335,11 @@ body.floorview.flatview .planpager{display:none}
   background:rgba(9,20,38,.6); box-shadow:0 0 0 10px rgba(9,20,38,.6);
   animation:bootspin .8s linear infinite;
 }
+/* ...on the BUILDING, not on the middle of the window (owner: "the loader
+   must be in the middle of the building"): the still stands the building in
+   the right-hand half of a wide window and in the upper third of a tall one. */
+@media (orientation:landscape){ #boot::before{left:76%; top:47%} }
+@media (orientation:portrait){ #boot::before{top:31%} }
 #boot.gone::before{animation:none}
 #boot:has(#booterr:not(:empty))::before{display:none}
 @keyframes bootspin{to{transform:rotate(360deg)}}
