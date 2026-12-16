@@ -2184,6 +2184,152 @@ triangles. `?roomshadow=0` is the old map. The interior is a different
 picture now - the railing's shadow is bars, the lamp casts one - which is the
 point; interior goldens are stale.
 
+### The two doors onto the terrace
+
+Owner, 2026-12-15: "fix the doors out onto the terrace". The two doors the
+interior build MAKES between a corridor and the +4.800 terrace (the sheet
+draws no leaf there) were one blank leaf each, as wide as the opening - 1.75 m
+at the east corridor, 1.39 m at the stair house - a wall panel with a handle.
+`blender/lib_plan.py` makes them glazed now, and a pair over 1.2 m - as the
++4.800 sheet draws them (plans.pdf page 3; the extraction caught neither
+leaf): at the east corridor's end the same two-leaf symbol every office bay
+on the terrace carries, and at the stair house one ~0.86 m leaf hinged on the
+west jamb, opening in, with a narrow one beside it - so that one is a leaf
+and a half (0.86 + 0.53), the corridor's two of 0.875. Only
+`web/interior/L01.glb` and L01's part of `plan_meta` were rebuilt
+(`build_interior.py -- --levels L01`; the meta differs in L01's doors and
+throats and nowhere else).
+
+The corridor's door stood in the wrong wall altogether. L01's envelope is
+L02's (CONTRACT "Exterior, build 3"), and L02 has a loggia where L01's
+corridor runs out to the terrace: the pair stood half in that loggia's mouth,
+behind its railing, and half behind the black pier beside it (owner,
+2026-12-16, with a screenshot from the corridor: "I want real doors when I go
+out to the terrace"). `blender/lib_building.py`, L01 only: the exits come from
+`plan_meta`'s made doors as spans (`L01_EXIT_SPANS`); a recess one of them
+straddles is cut back short of it; the outline is notched round every loggia,
+so the stretch given up comes back as the recess's back wall and cheek inside
+the storey - those are dropped (`freed`) and the wall on the face runs across
+instead, holed for the pair (`EXIT_HEAD` 2.16 m) and lined on the room side
+over the head. `blender/build.py` had been failing at HEAD (`build_terrace`
+asked for `int_lamp_shade`, which only the interior build defines; now mapped
+in `lib_city.OUTDOOR`), and the street was rebuilt with it: against the
+previous export only the terrace's cafe and lounge furniture differs (the kits
+had moved on since) and this one bay. Seen from both sides on foot; the stair
+house's door has not been looked at.
+
+Not done, and the sheet says it: every office bay along the terrace is drawn
+with the same two-leaf doors on the outer line. The model has them as open
+loggias behind a railing, with the glazing at the back.
+
+### On foot: the ladder gave the pixels away for a cost that was not pixels
+
+Owner, 2026-12-15: "when I turn the camera it starts to stutter and then drops
+the quality". Measured in their Chrome (120 Hz, on mains): a flat on foot is
+400 to 830 draw calls and 13 to 20 ms of the main thread a frame, so a frame
+is late at ANY density - and the ladder, which can only take pixels away, took
+them all: pr 0.66 (a ninth of the screen's pixels) within a minute, the weak
+device's rungs unlocked on an M4 (`__device().why = ['measured']`), and the
+same frame time at the end of it. Three changes in `web/app.js`:
+
+- `rate()` skips a late frame whose interval is mostly the main thread's own
+  work (`cpuMs > dt * CPU_SHARE`, timed from the top of `frame()` to the end
+  of the render call). `?cpugate=0` is the old behaviour.
+- A descent has to BUY time: the 16 frames after a fall are averaged, and if
+  they are not at least 7% shorter than the frames that caused it the rung,
+  the cap and the probe clock are given back and late frames are not evidence
+  for 12 s. `?fallcheck=0` is the old behaviour. `__density()` reports
+  `cpuMs`, `cpuSkips`, `fallBacks`, `deaf`.
+- A door in motion redraws the sun's map one frame in six, and on the frame
+  it comes to rest (`BW_MOVE_SHADOW`, `?bwmoveshadow=1` for every frame): it
+  was 132 redraws in 133 frames walking through a flat.
+
+- A door's angle goes through the same one-in-six rule (it had its own
+  `shadowDirty()` on every quarter of a degree: 406 redraws in 406 frames
+  turning the head beside an open door), and a walk no longer unlocks the weak
+  device's rungs (`deviceRungs( 'measured' )` is not asked on foot).
+
+Flat 30 on foot, quiet machine, 1512x770 @2, 120 Hz. Before: moving pr 1.0
+falling to 0.66 in about ten seconds (0.51 of the parked frame's 4.66 Mpx),
+44-68 fps, 13-14 ms of this thread a frame, the device flagged. After: pr 1.1
+held for the whole walk (1.41 Mpx), 65-78 fps, median frame 13-15 ms, 5.5-6.4
+ms of this thread, the map redrawn 0 times in a turn and 77 in 545 frames
+walking through doors, no flag.
+
+Then, on the owner's word ("go" to sharper over smoother): on foot and with
+a flat open a desktop is asked for 40 fps, not 60 (`WALK_CEIL` 27 ms,
+`?walkceil=18.5` is the old ceiling; a 60 Hz screen is unaffected). Measured,
+same walk: pr 1.2-1.46 (2.0-2.5 Mpx) at 38 fps, median frame 25.5 ms, against
+pr 1.1 at 65-78 fps. That is 1.4 to 1.8 times the pixels for half the frame
+rate - less than hoped, because a room's frame crosses the 60 Hz line at
+about pr 1.2 and the next flip is 25 ms whatever is drawn.
+
+What is NOT fixed: a moving frame is still 1.41 Mpx against the parked 4.66,
+which is the step a visitor sees when the camera starts to move. A room's
+pixel is the expensive one on this page (glass, parquet, the pre-pass and the
+occlusion), and 4.66 Mpx of them is a 35-40 ms frame. `?aomove=0.25` was tried
+once and bought nothing that could be told from noise. Also measured and
+left: the first open of a flat is one frame of ~670 ms (first draw of its
+materials), and each scene change has one frame of 90 to 170 ms.
+
+### Going to a storey: the sun's map was redrawn on every frame of the cut
+
+"It lags badly when I go to a floor" (2026-12-15). `animateSlice` marked the
+sun's map dirty on every step, so each frame of the 1.5 s flight drew the
+whole city into the 4096 map again - a cost the density ladder cannot shed:
+it sat on its floor (pixel ratio 1.0) and still missed. Now one step in
+`SLICE_SHADOW` (6) redraws it, and the last step always, so the settled
+picture is the same one. Measured in the owner's own Chrome (1512x770 @2,
+120 Hz), one page, `__sliceShadow( 1 | 6 )` alternated over four rounds
+between two resident storeys: 73-86 -> 86-102 frames in the flight's 1.5 s,
+median interval 17.8-18.5 -> 14.1-14.9 ms, `pipeline.render()` 8.8-17 ->
+4.9-6.2 ms. Headless at 60 Hz it measures nothing (16.8 ms both arms) - the
+rig's GPU has the headroom a window on a 120 Hz panel does not.
+`?sliceshadow=1` is every frame, as before; `tools/floorride.cjs` is the ride.
+
+Left, measured, not done: a storey not yet resident parses and welds in one
+100-170 ms task before its flight starts, its furniture lands as a ~150 ms
+frame two seconds in, and the floor view's moving density stays at 1.0.
+
+### On foot: the blur and the lag were not pixels
+
+"When I am walking I have blur", "sometimes lag" (2026-12-10). Measured with
+`tools/walkride.cjs` at 1512x780 @2, flat 41: a walk ran at pixel ratio 1.0
+and fell to 0.66 - a ninth of the parked frame's pixels - at 46-56 fps, and
+every move after a pause opened with four frames of 56-67 ms. Four causes,
+none of them the cost of a pixel:
+
+* **The sun's map was redrawn on every frame the head turned** (the section
+  above): 5-7 ms of GPU and 5 ms of the main thread, the same at any density,
+  so the ladder took pixels away for nothing. The cascades are fitted round
+  the eye now instead of round the view frustum (`roomShadowFit`), so a turn
+  never leaves them and the map is redrawn only when the body has walked
+  `ROOM_SHADOW_PAD` (1.5 m). A third coarser a texel (6 mm against 4.7).
+  `?roomshadowpad=0` is the old fit.
+* **The city was shaded first and painted over.** Every mesh is a weld with
+  the model's origin, so three's front-to-back sort is a tie and the street
+  went first. On foot the body's storey is drawn first, the rest of the
+  interior next, the street last (`bwDrawOrder`, opaque only): 41 -> 29 ms
+  standing in a flat at 4.7 Mpx, same picture. `?bworder=0`.
+* **Parked frames queued three deep.** A parked frame is the full density;
+  sent at the display's pace they piled up on the GPU and the first move
+  waited for all of them. The next is sent when the last is done
+  (`stillSent`): parked frames come back at ~25 ms instead of ~60, and a
+  move after a pause answers in one frame. `?stillgate=0`.
+* **The ladder was held to what the way in taught it.** It starts over on
+  the body's first step (and on the way out); the moving frames behind a
+  parked one are not evidence (`STILL_WAKE`); and on foot a rung that fails
+  just after a climb returns to the rung below, not to the floor (`ROSE_MS`).
+
+Three interleaved rounds: walking 1.18 -> 1.70 Mpx (and 0.51-0.91 -> 1.70
+after the first pause), 46-56 -> 58-60 fps, frames over 20 ms 7-47% -> 1-5%.
+Parked frames at five stations, old against new: 0.04-0.22 / 255, the same as
+two captures of one build. The hero's ride is unchanged in both arms.
+
+What is left on foot is the pre-pass and the occlusion - half of the moving
+frame between them, the occlusion because 0.85 m is a third of the screen
+from a metre away. Neither is free to cut.
+
 ### The model, welded
 
 `tools/weld_glb.sh` (run by `build.py` after the split): Blender gives Draco

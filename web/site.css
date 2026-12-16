@@ -83,7 +83,11 @@ html[data-lang=ka] .mtav{letter-spacing:var(--track-wide)}
   --on-navy-line:rgba(246,236,224,.2);
   --ok:#3c7a57; --hold:#b07e30; --gone:#98a1ac;
   --head-h:62px;
-  --page:clamp(16px,2.1vw,34px);
+  /* The page's side gutter - and never less than the notch: the page is
+     `viewport-fit=cover`, so a phone on its side reports the cut-out as an
+     inset on that edge and everything set on the gutter has to clear it.
+     Both insets on both sides, so the page stays centred. Zero on a desk. */
+  --page:max(clamp(16px,2.1vw,34px), env(safe-area-inset-left), env(safe-area-inset-right));
   /* the type rail's width. The floor view's scrim is faded out against
      it, so the two have to read the same number. */
   --rail-w:min(430px,44vw);
@@ -93,6 +97,16 @@ html[data-lang=ka] .mtav{letter-spacing:var(--track-wide)}
 
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth; scroll-padding-top:var(--head-h)}
+/* A tap starts most of what moves here, and the browser's own pale-blue box
+   over the tapped thing was the first frame of all of it. Everything that
+   can be tapped has a pressed state of its own. (Inherited.) */
+html{-webkit-tap-highlight-color:transparent}
+/* What a window shows PAST the page - the rubber band of a trackpad, and a
+   frame the compositor has no picture for yet - is the root's colour. The
+   page begins and ends on navy and is cream between, so the root is navy
+   while either end is in the window (`ends`, `header` in site.js) and
+   cream otherwise: neither end grows a cream strip when it is pulled. */
+html.ends{background:var(--navy-900)}
 @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} }
 body{
   margin:0; background:var(--cream); color:var(--ink);
@@ -122,6 +136,18 @@ body.ph [data-ph]{background:rgba(229,175,105,.38); box-shadow:0 0 0 2px var(--a
 .sec--tight{padding-block:0}
 .sec--paper{background:var(--paper-2)}
 main>section:not(#hero), #foot{position:relative; z-index:1}
+/* Each section stands on a sheet of its own colour, and the sheet is a
+   layer to itself. Over the canvas the sections are drawn into layers
+   that have to be rastered, and in a fast scroll the part not ready yet
+   showed whatever lay behind - `main`, which is the hero's navy: a cream
+   section came in as a dark-blue band for a frame, a navy one a shade
+   darker. A sheet of one flat colour needs no rastering, so it is always
+   there, and a section that is late is late over its own ground.
+   (Not `#flats`: it is fixed, and stands over everything already.) */
+main>section:not(#hero):not(#flats)::after, #foot::after{
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background-color:inherit; will-change:opacity;
+}
 .sec--navy{background:var(--navy); color:var(--on-navy)}
 .sec--navy .eyebrow{color:var(--amber)}
 .sec--navy .eyebrow::before{background:var(--amber)}
@@ -165,7 +191,8 @@ h2.hd{
 /* nothing set against it - let the headline take the width it wants */
 .sec-head:not(:has(.lead)) h2.hd{grid-column:1/span 8}
 @media (max-width:900px){
-  .sec-head h2.hd, .sec-head .lead{grid-column:1/-1}
+  /* (the second selector is the rule above, which outranks the first) */
+  .sec-head h2.hd, .sec-head:not(:has(.lead)) h2.hd, .sec-head .lead{grid-column:1/-1}
   .sec-head .lead{grid-row:3; margin-top:20px}
   .sec-head .actions{grid-row:4}
 }
@@ -180,12 +207,19 @@ h2.hd{
   font-size:11.5px; font-weight:600; letter-spacing:.17em; text-transform:uppercase;
   transition:background .18s, color .18s, border-color .18s;
 }
-.btn:hover{--bg:var(--amber); --fg:var(--navy); --bd:var(--amber)}
 .btn--amber{--bg:var(--amber); --fg:var(--navy); --bd:var(--amber)}
-.btn--amber:hover{--bg:var(--navy); --fg:var(--on-navy); --bd:var(--navy)}
+/* Only where there is a pointer to hover with: a touch screen leaves
+   `:hover` on the last thing tapped, so an amber button stood navy (and a
+   navy one amber) until the next tap anywhere, and then faded back. */
+@media (hover:hover){
+  .btn:hover{--bg:var(--amber); --fg:var(--navy); --bd:var(--amber)}
+  .btn--amber:hover{--bg:var(--navy); --fg:var(--on-navy); --bd:var(--navy)}
+}
 .btn--ghost{--bg:transparent; --fg:var(--navy); --bd:var(--line)}
 .btn--sm{padding:11px 18px; font-size:10.5px; letter-spacing:.14em}
 .btn[disabled]{opacity:.4; pointer-events:none}
+/* under a thumb the small button is still 44 px tall, in the button's own type */
+@media (max-width:1099px){ .btn--sm{min-height:44px; font-size:11.5px} }
 
 .badge{
   display:inline-flex; align-items:center; gap:9px;
@@ -250,30 +284,75 @@ body.menu .burger span:nth-child(2){opacity:0}
 body.menu .burger span:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
 
 @media (max-width:1040px){
+  /* Shut, it is out of the tab order as well as out of sight; open, it never
+     runs past the foot of a short window - it scrolls in its own box. */
   #nav{
     position:fixed; inset:var(--head-h) 0 auto; flex-direction:column; gap:0; margin:0;
     background:var(--cream); padding:4px var(--page) 20px; border-bottom:1px solid var(--line);
-    transform:translateY(-6px); opacity:0; pointer-events:none; transition:.22s;
+    transform:translateY(-6px); opacity:0; visibility:hidden; pointer-events:none; transition:.22s;
+    max-height:calc(100vh - var(--head-h)); max-height:calc(100dvh - var(--head-h));
+    overflow-y:auto; overscroll-behavior:contain;
   }
-  body.menu #nav{transform:none; opacity:1; pointer-events:auto}
+  body.menu #nav{transform:none; opacity:1; visibility:visible; pointer-events:auto}
   #nav a{padding:15px 0; border-bottom:1px solid var(--hair); font-size:13px; color:var(--ink)}
   #head.onhero:not(.solid) #nav a{color:var(--ink)}
-  .burger{display:block; order:3}
-  .tel{margin-inline-start:auto}
+  /* a thumb's worth of button round the same three bars, which do not move */
+  .burger{display:block; order:3; padding:11px; margin-right:-11px; min-width:44px; min-height:44px}
+  .tel{margin-inline-start:auto; position:relative}
+  .tel::after{content:""; position:absolute; inset:-11px -6px}
   #head .cta{display:none}
+  /* The booking button, and on a phone the number too, are the two things a
+     buyer most wants under a thumb and the bar has no room for either - so
+     they ride at the foot of the menu (`header` in site.js moves the two
+     nodes in and out; nothing is written twice). `order`, because which of
+     them arrives first depends on which way the window was resized. */
+  #nav .tel{order:1; margin:0; font-size:15px; letter-spacing:.09em}
+  #nav .tel::after{content:none}
+  #head #nav .cta{
+    order:2; display:flex; margin-top:18px; padding:15px 20px; min-height:48px;
+    border:1px solid var(--bd); color:var(--fg); font-size:11.5px; letter-spacing:.17em;
+  }
+  /* the page under an open menu is held still (site.js) and stands back
+     behind a veil, which is also what the tap that shuts the menu lands on */
+  html.menulock{overflow:hidden}
+  /* (always there and faded, like the panel over it: made and unmade with
+     the class it darkened the whole page in one frame and let go in one) */
+  body::after{content:""; position:fixed; inset:0; z-index:39; background:rgba(9,20,38,.46);
+    opacity:0; visibility:hidden; pointer-events:none; transition:opacity .22s, visibility .22s}
+  body.menu::after{opacity:1; visibility:visible; pointer-events:auto}
 }
-@media (max-width:620px){ .tel{display:none} .logo .wm small{display:none} }
+/* a phone on its side: the menu is two columns, so it fits the window whole */
+@media (max-width:1040px) and (max-height:480px) and (orientation:landscape){
+  #nav{display:grid; grid-template-columns:1fr 1fr; column-gap:var(--gap)}
+  #head #nav .cta{grid-column:1/-1}
+}
+@media (max-width:620px){ .tel{display:none} #nav .tel{display:block} .logo .wm small{display:none} }
+@media (prefers-reduced-motion:reduce){ #nav, body::after{transition:none} }
+@media (max-width:1099px){ .logo{min-height:44px} }
 
 /* ----------------------------------------------------------------- hero */
 /* One canvas at the top of the document, under the hero - app.js sizes it
    to the window. It is part of the page and scrolls away with the hero
    like a picture would, rather than standing still while the sections
-   slide over it; once the hero is gone it is hidden outright so it costs
-   nothing to composite. A hero taller than the window stands on navy. */
-#stage{position:absolute; inset:0 0 auto; height:100vh; height:100dvh; z-index:0; display:grid; place-items:center}
+   slide over it. It is NOT hidden once the hero is gone, as it used to be
+   (`#stage.away{visibility:hidden}`): the class came off a frame after the
+   hero was back on the glass, so a quick way back to the top - Home, the
+   logo, a flick - showed the hero's type on flat navy first, and putting
+   the canvas in and out of the compositor redrew the whole page mid-scroll.
+   Off the window it is not composited anyway, and `away` still stops the
+   scene drawing (`sceneLive`, site.js). A hero taller than the window
+   stands on navy. */
+#stage{position:absolute; inset:0 0 auto; height:100vh; height:100dvh; z-index:0; display:grid; place-items:center; overflow:hidden}
+/* `overflow:hidden` is what keeps a phone the width of a phone. The canvas is
+   born 300 x 150 device pixels - 600 CSS px across on a 2x screen - before
+   app.js has sized it, and centred in a 390 px stage that stuck out to 495.
+   A mobile browser widens the whole layout to fit what sticks out; `resize`
+   then read the widened window and pinned the frame to it for good, with the
+   header's burger laid out past the edge of the glass. */
 main{background:var(--navy-900)}
-#stage.away{visibility:hidden}
 #frame{position:relative; overflow:hidden; touch-action:none}
+/* (it takes a click now - see `frame` in site.js - and must not flash for it) */
+#frame{-webkit-tap-highlight-color:transparent}
 #frame canvas{display:block}
 /* Until the scene has drawn its first frame the stage shows a STILL of that
    frame, so the page opens on the building and not on a loading screen:
@@ -294,27 +373,66 @@ main{background:var(--navy-900)}
   display:flex; flex-direction:column; justify-content:center;
   pointer-events:none;                      /* the canvas behind takes the drag */
   padding-bottom:0; padding-top:calc(var(--head-h) + 20px);
+  /* The badges and the room dots are placed by transform wherever the scene
+     says the plan is, off the edge of the window included - and anything off
+     the right-hand edge widens a phone's layout the way the canvas did. */
+  overflow-x:clip;
 }
 /* The scrim carries the type, which sits on the left, so it is weighted
    that way: the brand's own navy run left to right, over a lift from the
    foot. It runs LONG - out to 72% of the frame, by the owner's eye - so it
    reaches across the building's near end and thins out over its face
    rather than stopping short of it at 50% as it used to. */
+/* It is ONE drawing for every view - the street's, the floor's, one flat's,
+   the phone's - and a view only says how strong each stop is and where it
+   stands: `--w0`..`--w4` and `--p1`..`--p5` for the run from the left (it
+   ends clear at `--p5`), `--f0`..`--f2` and `--q1`..`--q3` for the lift from
+   the foot. A gradient cannot be faded into another, so when each view
+   wrote its own the navy changed shape in a single frame at the top of a
+   flight that then took seconds. The stops are numbers and lengths the
+   browser knows the type of (`@property`), and those it can move: the scrim
+   now eases from one view's to the next. A browser without `@property`
+   draws the same scrims and swaps them as before. */
+@property --w0{syntax:"<number>"; inherits:false; initial-value:0}
+@property --w1{syntax:"<number>"; inherits:false; initial-value:0}
+@property --w2{syntax:"<number>"; inherits:false; initial-value:0}
+@property --w3{syntax:"<number>"; inherits:false; initial-value:0}
+@property --w4{syntax:"<number>"; inherits:false; initial-value:0}
+@property --f0{syntax:"<number>"; inherits:false; initial-value:0}
+@property --f1{syntax:"<number>"; inherits:false; initial-value:0}
+@property --f2{syntax:"<number>"; inherits:false; initial-value:0}
+@property --p1{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
+@property --p2{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
+@property --p3{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
+@property --p4{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
+@property --p5{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
+@property --q1{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
+@property --q2{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
+@property --q3{syntax:"<length-percentage>"; inherits:false; initial-value:0px}
 #hero::before{
   content:""; position:absolute; inset:0; pointer-events:none;
+  --w0:.92; --w1:.78; --w2:.52; --w3:.24; --w4:.07;
+  --p1:18%; --p2:34%; --p3:50%; --p4:62%; --p5:72%;
+  --f0:.82; --f1:.46; --f2:.12;
+  --q1:26%; --q2:50%; --q3:68%;
   background:
     linear-gradient(to right,
-      rgba(var(--navy-rgb),.92) 0%, rgba(var(--navy-rgb),.78) 18%,
-      rgba(var(--navy-rgb),.52) 34%, rgba(var(--navy-rgb),.24) 50%,
-      rgba(var(--navy-rgb),.07) 62%, rgba(var(--navy-rgb),0) 72%),
-    linear-gradient(to top, rgba(9,20,38,.82) 0%, rgba(9,20,38,.46) 26%,
-      rgba(9,20,38,.12) 50%, rgba(9,20,38,0) 68%);
+      rgba(var(--navy-rgb),var(--w0)) 0, rgba(var(--navy-rgb),var(--w1)) var(--p1),
+      rgba(var(--navy-rgb),var(--w2)) var(--p2), rgba(var(--navy-rgb),var(--w3)) var(--p3),
+      rgba(var(--navy-rgb),var(--w4)) var(--p4), rgba(var(--navy-rgb),0) var(--p5)),
+    linear-gradient(to top, rgba(9,20,38,var(--f0)) 0, rgba(9,20,38,var(--f1)) var(--q1),
+      rgba(9,20,38,var(--f2)) var(--q2), rgba(9,20,38,0) var(--q3));
+  transition:--w0 .5s ease, --w1 .5s ease, --w2 .5s ease, --w3 .5s ease, --w4 .5s ease,
+    --p1 .5s ease, --p2 .5s ease, --p3 .5s ease, --p4 .5s ease, --p5 .5s ease,
+    --f0 .5s ease, --f1 .5s ease, --f2 .5s ease,
+    --q1 .5s ease, --q2 .5s ease, --q3 .5s ease;
 }
 #hero::after{
   content:""; position:absolute; inset:0 0 auto; height:calc(var(--head-h) + 50px);
   background:linear-gradient(to bottom, rgba(9,20,38,.5), rgba(9,20,38,0));
-  pointer-events:none;
+  pointer-events:none; transition:opacity .5s ease;
 }
+@media (prefers-reduced-motion:reduce){ #hero::before, #hero::after{transition:none} }
 /* In the floor view the scrim stops at the cards.
    The street shot is a picture with type over it, so the navy runs half way
    across the frame and the building sits in the clear half. The floor view is
@@ -323,16 +441,14 @@ main{background:var(--navy-900)}
    full strength behind the cards and gone just past them. */
 @media (min-width:761px){
   body.floorview #hero::before{
-    background:
-      linear-gradient(to right,
-        rgba(var(--navy-rgb),.90) 0,
-        rgba(var(--navy-rgb),.86) calc(var(--page) + var(--rail-w) * .7),
-        rgba(var(--navy-rgb),.66) calc(var(--page) + var(--rail-w)),
-        rgba(var(--navy-rgb),.38) calc(var(--page) + var(--rail-w) + 130px),
-        rgba(var(--navy-rgb),.14) calc(var(--page) + var(--rail-w) + 280px),
-        rgba(var(--navy-rgb),0)   calc(var(--page) + var(--rail-w) + 420px)),
-      linear-gradient(to top, rgba(9,20,38,.52) 0%, rgba(9,20,38,.14) 22%,
-        rgba(9,20,38,0) 44%);
+    --w0:.90; --w1:.86; --w2:.66; --w3:.38; --w4:.14;
+    --p1:calc(var(--page) + var(--rail-w) * .7);
+    --p2:calc(var(--page) + var(--rail-w));
+    --p3:calc(var(--page) + var(--rail-w) + 130px);
+    --p4:calc(var(--page) + var(--rail-w) + 280px);
+    --p5:calc(var(--page) + var(--rail-w) + 420px);
+    --f0:.52; --f1:.14; --f2:0;
+    --q1:22%; --q2:44%; --q3:68%;
   }
   /* ...and with one flat open it stops at the card.
      The storey's scrim fades out 420 px past the rail, which is room the
@@ -346,21 +462,21 @@ main{background:var(--navy-900)}
      it, for the same reason - the flat stands on the bottom of the window
      here, where the storey stood well clear of it. */
   body.floorview.flatview #hero::before{
-    background:
-      linear-gradient(to right,
-        rgba(var(--navy-rgb),.88) 0,
-        rgba(var(--navy-rgb),.82) calc(var(--page) + var(--rail-w) * .7),
-        rgba(var(--navy-rgb),.46) calc(var(--page) + var(--rail-w)),
-        rgba(var(--navy-rgb),.12) calc(var(--page) + var(--rail-w) + 46px),
-        rgba(var(--navy-rgb),0)   calc(var(--page) + var(--rail-w) + 120px)),
-      linear-gradient(to top, rgba(9,20,38,.34) 0%, rgba(9,20,38,.08) 14%,
-        rgba(9,20,38,0) 28%);
+    --w0:.88; --w1:.82; --w2:.46; --w3:.12; --w4:0;
+    --p3:calc(var(--page) + var(--rail-w) + 46px);
+    --p4:calc(var(--page) + var(--rail-w) + 120px);
+    --f0:.34; --f1:.08; --f2:0;
+    --q1:14%; --q2:28%;
   }
 }
 
 @media (max-width:760px){
-  #hero::before{background:linear-gradient(to top,
-    rgba(9,20,38,.88) 0%, rgba(9,20,38,.64) 32%, rgba(9,20,38,.26) 60%, rgba(9,20,38,0) 86%)}
+  /* (the lift from the foot alone: the run from the left is let go) */
+  #hero::before{
+    --w0:0; --w1:0; --w2:0; --w3:0; --w4:0;
+    --f0:.88; --f1:.64; --f2:.26;
+    --q1:32%; --q2:60%; --q3:86%;
+  }
 }
 #hero .wrap{color:#fff8ef; max-width:none; padding-bottom:clamp(16px,2.4vh,30px)}
 #hero .heroline{display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:22px}
@@ -414,8 +530,12 @@ body.floorview .planpager:not([hidden]){display:flex}
   backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3);
   transition:border-color .15s, background .15s, opacity .15s;
 }
-.pgbtn:hover:not(:disabled), .pgbtn:focus-visible:not(:disabled){
+.pgbtn:focus-visible:not(:disabled){
   background:rgba(13,27,48,.82); border-color:rgba(229,175,105,.75); outline:none;
+}
+/* (hover apart, here and on the glass below: a touch leaves it stuck on) */
+@media (hover:hover){
+  .pgbtn:hover:not(:disabled){background:rgba(13,27,48,.82); border-color:rgba(229,175,105,.75); outline:none}
 }
 /* one chevron drawn once and turned round for the other way */
 #plan-prev svg{transform:rotate(180deg)}
@@ -423,6 +543,7 @@ body.floorview .planpager:not([hidden]){display:flex}
    a pager that changes width as you use it moves the other arrow out from
    under the pointer. */
 .pgbtn:disabled{opacity:.3; cursor:default}
+@media (pointer:coarse){ .pgbtn{width:44px; height:44px} }
 /* ------------------------------------------------------- the hero filter
    A band across the foot of the hero carrying the one set of flat
    controls on the page - the picker further down reads the same ids, so
@@ -457,6 +578,10 @@ body.floorview .planpager:not([hidden]){display:flex}
 #herofilter #count{color:rgba(255,248,239,.6); white-space:nowrap}
 #herofilter #count b{color:var(--amber)}
 #herofilter .end{display:flex; align-items:center; gap:18px; flex:0 0 auto; margin-left:auto}
+/* Hidden, it still stood in the hero's column: a hundred pixels of nothing
+   under the copy, and under the flat's card where that is docked to the
+   foot. Below the desk it is lifted out of the flow and lies on the foot. */
+@media (max-width:1099px){ #herofilter{position:absolute; inset:auto 0 0} }
 @media (max-width:1100px){
   /* one row that scrolls sideways, so the hero keeps its height and
      nothing has to be taken away from a phone. The end cap stays put and
@@ -508,12 +633,57 @@ main>section#flats{                  /* (outranks `main>section:not(#hero)`) */
   background:transparent; color:var(--navy); border:1px solid var(--line);
   transition:background .2s, color .2s, border-color .2s;
 }
-.availx:hover{background:var(--navy); color:var(--on-navy); border-color:var(--navy)}
+@media (hover:hover){ .availx:hover{background:var(--navy); color:var(--on-navy); border-color:var(--navy)} }
 .availx:focus-visible{outline:2px solid var(--amber); outline-offset:2px}
+@media (pointer:coarse){
+  .availx{width:44px; height:44px}
+  .availback{position:relative}
+  .availback::after{content:""; position:absolute; inset:-13px -8px}
+}
+/* the popup scrolls to its last line clear of the home bar: the section's
+   own foot (`.sec`) with the inset added to it, not put in its place */
+main>section#flats{padding-bottom:calc(clamp(56px,7vw,104px) + env(safe-area-inset-bottom))}
 #hero .walkin{margin-top:16px; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:baseline;
   color:rgba(255,248,239,.72); font-size:12.5px; letter-spacing:.08em; text-transform:uppercase; pointer-events:auto}
 #hero .walkin a{color:#fff8ef; font-weight:700; text-decoration:none; border-bottom:1px solid rgba(229,175,105,.8); padding-bottom:1px}
 #hero .walkin a:hover, #hero .walkin a:focus-visible{color:var(--amber); outline:none}
+/* A phone held upright is the one window where the type DOES stand on the
+   hero's foot. Centred, it lay straight across the building it is selling -
+   the amber line and the lead on pale facades - while the dark third of the
+   scrim under it stood empty. So the copy goes down onto the dark, the scrim
+   is drawn up behind the whole of it, and the building has the top half of
+   the glass to itself. (The street only: the floor view has its own.) */
+@media (max-width:760px) and (orientation:portrait){
+  #hero{justify-content:flex-end}
+  #hero .wrap{padding-bottom:calc(clamp(28px,5vh,56px) + env(safe-area-inset-bottom))}
+  body:not(.floorview) #hero::before{
+    --f0:.94; --f1:.86; --f2:.5;
+    --q1:38%; --q2:62%; --q3:84%;
+  }
+}
+/* ...and on its side the window is 390 px tall and the hero was 540: the
+   button on the fold and the three doors under it. Everything is drawn in
+   until the whole of it is on the glass. */
+@media (max-width:1099px) and (max-height:480px) and (orientation:landscape){
+  #hero{padding-top:calc(var(--head-h) + 6px)}
+  #hero .wrap{padding-bottom:14px}
+  #hero .heroline{margin-bottom:10px}
+  #hero h1{font-size:1.75rem}
+  /* The building stands in the right-hand half of this window and the scrim
+     has let go by then: run the full width, the lead was white type across
+     a lit facade and its shopfronts. It keeps to the dark half, a size down
+     so the extra line it takes does not push the doors off the glass. */
+  #hero .lead{margin-top:8px; max-width:54vw; font-size:14.5px; line-height:1.5}
+  #hero .heroact{margin-top:14px}
+  #hero .walkin{margin-top:12px}
+}
+/* three links 22 px tall and 6 px apart: each gets a thumb's worth of box
+   round it and the rows stand off far enough that the boxes do not meet */
+@media (max-width:1099px){
+  #hero .walkin{row-gap:22px}
+  #hero .walkin a{position:relative}
+  #hero .walkin a::after{content:""; position:absolute; inset:-11px -6px}
+}
 
 #flatcard{
   display:none; pointer-events:auto; max-width:560px;
@@ -590,6 +760,10 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
   transition:color .18s, border-color .18s;
 }
 .stepback:hover, .stepback:focus-visible{color:var(--amber); border-bottom-color:var(--amber)}
+@media (pointer:coarse){
+  .stepback{position:relative}
+  .stepback::after{content:""; position:absolute; inset:-13px -8px}
+}
 
 /* The view's own name, written on the top corner of the BUILDING: placed in
    `placeFloorLabel` against the plate's left edge and dropped onto the same
@@ -651,6 +825,68 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
   .pbadge b{font-size:13.5px; padding:3px 10px 4px}
   .pbadge i{font-size:12px}
 }
+/* Below the desk the plate is 400 px across with twenty-two flats on it, and
+   the word under each sold number ran into its neighbour's: one unreadable
+   strip. The dimmed number already says sold; the word goes. */
+@media (max-width:1099px){
+  .pbadge.pbadge[data-sold] b{display:none}
+  .pbadge.pbadge[data-sold] .pb{padding:3px 5px}
+}
+/* ...and the free flats' areas go the same way. Beside the rail the plate
+   is the same 330 px on a tablet as on a phone, and a pill with a number and
+   an area in it is 70 px wide over flats that are 24 px apart: 83's lay over
+   82, 64's over 65, 70's over 74-a's area, and 83's began a pixel from the
+   edge of the glass. Here a badge is its flat's NUMBER and nothing else - a
+   free flat's in the amber lozenge its area stood in, ringed in the same
+   navy, so it is still told from a sold one at a glance - and the area is on
+   the type card beside the plate and on the flat's own card. Both kinds are
+   drawn as tight as the type allows: three figures are 19 px of a 24 px
+   pitch, and the flats of the wing are stacked 18 px apart. (What is still
+   too wide for its place is slid along its row: `spread` in site.js.) */
+@media (max-width:1099px){
+  .pbadge.pbadge[data-lv][data-sold] .pb{padding:2px 3px 3px; min-width:22px; align-items:center}
+  .pbadge.pbadge[data-lv][data-sold] em{line-height:1.3}
+  .pbadge[data-lv]:not([data-sold]) b{display:none}
+  .pbadge[data-lv]:not([data-sold]) .pb{gap:0; padding:1.5px}
+  .pbadge[data-lv]:not([data-sold]) em{
+    padding:2px 4px 3px; border-radius:999px; line-height:1;
+    background:var(--amber); color:var(--navy); font-size:11px;
+  }
+}
+/* The three entrances, on the same small plate. Written out they are 108 px
+   each on a plate 330 px across: a third of the flats under the labels, a
+   tap meant for a flat taken by a door, and the third label off the edge of
+   the glass. Here each is a door and its number - on paper rather than
+   navy, so it is not read as one more flat. The word stays in the button
+   for a screen reader; only its size is taken away. (`#planents`: over the
+   rules beside the markup in index.html.)
+
+   And they stand OFF the flats. The scene puts each on the middle of its
+   stair core, which on the long wing is in the row of flats itself: door 1
+   lay over free flat 64's number and door 2 over 110-a, and since the chip
+   takes the tap and the badge does not, a tap on that flat walked the
+   visitor in at a door. So the two on the long wing are lifted onto the
+   building's street edge, above their cores, and the third - between 70's
+   badge and 71's, which are 45 px apart - is the 22 px that fits there.
+   Whatever still meets is drawn with the flat's number on top. */
+@media (max-width:1099px){
+  html #planents{z-index:1}
+  #planents .pent, #planents .pent:hover, #planents .pent:focus-visible{
+    font-size:0; letter-spacing:0; height:22px; padding:0 6px 0 21px; color:var(--navy);
+    background:#fff8ef url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d3559' stroke-width='2.2'%3E%3Cpath d='M6 21V4h12v17M3 21h18'/%3E%3Cpath d='M14.5 12v2'/%3E%3C/svg%3E") no-repeat 5px 50%/13px;
+    box-shadow:0 2px 10px rgba(9,20,38,.45);
+  }
+  #planents .pent::before{content:attr(data-k); font-size:12.5px; font-weight:700; line-height:22px}
+  #planents .pent[data-k="1"], #planents .pent[data-k="2"]{margin-top:-27px}
+  /* a thumb's box round each: upwards, over the street, for the two that
+     stand on the edge - not down over the flats under them */
+  #planents .pent::after{content:""; position:absolute; inset:-4px -5px}
+  #planents .pent[data-k="1"]::after, #planents .pent[data-k="2"]::after{inset:-20px -5px -2px}
+}
+/* ...and where the label is written out, a finger gets a taller box round it */
+@media (min-width:1100px) and (pointer:coarse){
+  .pent::after{content:""; position:absolute; inset:-11px -4px}
+}
 @media (prefers-reduced-motion:reduce){ .pbadge .pb{transition:none} }
 
 /* ------------------------------------------------- the rooms of a flat
@@ -706,6 +942,15 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
 .rdot[data-flip] span{left:auto; right:calc(100% + 3px)}
 .rdot:focus-visible{outline:none}
 .rdot:focus-visible i{border-color:#fff8ef}
+/* a finger gets 44 px of button round the same 18 px dot, on the same point */
+@media (pointer:coarse){
+  .rdot{width:44px; height:44px; margin:-22px 0 0 -22px}
+  .rdot i{left:13px; top:13px}
+  /* ...and for the first moments they are up they take nothing: the click
+     of the tap that opened the flat lands where a dot has just been put
+     (`dotsSince` in site.js), and is let through to the drawing instead */
+  #roomdots[data-fresh] .rdot{pointer-events:none}
+}
 
 /* ...and the bar that stands in for the plan once the camera is inside a
    room. It is centred across the foot of the window rather than put in the
@@ -720,8 +965,14 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
 #roombar{
   position:absolute; left:50%; bottom:26px; transform:translateX(-50%);
   z-index:6; display:flex; align-items:stretch; gap:8px; pointer-events:auto;
-  animation:roombar-in .35s ease-out both;
 }
+/* It is the PIECES that come up, each with its own glass, and not the bar:
+   a parent that is fading stands between its children and the picture, so
+   their `backdrop-filter` had nothing to blur until the fade was over - the
+   room showed sharp through the navy and went soft on the last frame. */
+#roombar > *{animation:glass-in .35s ease-out both}
+@keyframes glass-in{from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none}}
+@keyframes glass-in-down{from{opacity:0; transform:translateY(-10px)} to{opacity:1; transform:none}}
 #roombar[hidden]{display:none}
 /* The keys, said once over the room bar and then gone. It is `hidden` that
    takes it out of the layout and the class that fades it, so the fade can
@@ -755,8 +1006,11 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
   backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3);
   transition:border-color .15s, background .15s;
 }
-.rbtn:hover, .rbtn:focus-visible, .rout:hover, .rout:focus-visible{
+.rbtn:focus-visible, .rout:focus-visible{
   background:rgba(13,27,48,.9); border-color:rgba(229,175,105,.75); outline:none;
+}
+@media (hover:hover){
+  .rbtn:hover, .rout:hover{background:rgba(13,27,48,.9); border-color:rgba(229,175,105,.75); outline:none}
 }
 .rbtn--prev svg{transform:rotate(180deg)}
 .rout{
@@ -766,13 +1020,15 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
   text-transform:uppercase; white-space:nowrap;
   transition:border-color .15s, background .15s;
 }
-.rout:hover, .rout:focus-visible{background:#f0bd79; color:var(--navy)}
+.rout:focus-visible{background:#f0bd79; color:var(--navy)}
+@media (hover:hover){ .rout:hover{background:#f0bd79; color:var(--navy)} }
 /* On the narrow layout the flat's card is DOCKED to the foot of the window
    - a column beside the room is not a layout a phone has - so the bar goes
    to the top instead, under the header, where the only thing it covers is
    ceiling. */
 @media (max-width:760px){
   #roombar{top:calc(var(--head-h) + 10px); bottom:auto; gap:6px}
+  #roombar > *{animation-name:glass-in-down}
   #roomhint{top:calc(var(--head-h) + 56px); bottom:auto; font-size:10px;
     padding:5px 10px; max-width:88vw; white-space:normal; text-align:center}
   #roombar b{min-width:92px; padding:0 10px; font-size:11px; letter-spacing:.06em}
@@ -781,9 +1037,13 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
   .rdot span{font-size:11px}
   @keyframes roombar-in{from{opacity:0; transform:translate(-50%, -10px)} to{opacity:1; transform:translate(-50%, 0)}}
 }
+@media (pointer:coarse){
+  .rbtn{width:44px; height:44px}
+  .rout{height:44px}
+}
 @media (prefers-reduced-motion:reduce){
   .rdot, .rdot i, .rdot span{transition:none}
-  #roombar{animation:none}
+  #roombar > *{animation:none}
 }
 
 /* The flat's card STAYS inside a room (the user, 2026-10-19: "when i am
@@ -802,8 +1062,11 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
   padding:0; font:inherit; overflow:hidden;
   transition:border-color .15s, background .15s;
 }
-.tcard:hover, .tcard:focus-visible{
+.tcard:focus-visible{
   background:rgba(13,27,48,.82); border-color:rgba(229,175,105,.75); outline:none;
+}
+@media (hover:hover){
+  .tcard:hover{background:rgba(13,27,48,.82); border-color:rgba(229,175,105,.75); outline:none}
 }
 /* the plan on top, as big as the card is wide. The two renders are not the
    same shape - one landscape, one portrait - so it is `contain` on a fixed
@@ -921,6 +1184,32 @@ body.floorview.flatview .planpager{display:none}
   body.floorview.flatview #hero .wrap{margin-top:auto}
   body.floorview.flatview #typerail .thead{margin-top:0}
   body.floorview.flatview #typerail{max-height:none}
+  /* The storey's four cards go the same way, for the same reason. Across
+     the top of the window, two up with their plans, they were 480 px of
+     glass laid over the very plate they describe, with the flats' badges
+     written through their type and the foot of the window empty under
+     them. Docked, and without the thumbnails - four pictures of plans over
+     a drawing of the same plans - the storey is in the clear above them. */
+  body.floorview #hero .wrap{
+    margin-top:auto;
+    padding-bottom:calc(clamp(16px,2.4vh,30px) + env(safe-area-inset-bottom));
+  }
+  body.floorview #typerail{width:100%; max-height:none}
+  body.floorview #typerail .thead{margin-top:0}
+  body.floorview .tcard img{display:none}
+  body.floorview .tcard > span{padding:7px 10px 8px}
+  /* two lines of Georgian where the English is one: set closer, so four
+     cards stay under the plate on a 740 px window */
+  .tcard .m, .tcard .p{line-height:1.35}
+  /* ...and the scrim lets go of the plate: the cards carry their own glass,
+     so all it has to hold is the one line of type above them */
+  body.floorview:not(.flatview) #hero::before{
+    --f0:.86; --f1:.7; --f2:.2;
+    --q1:36%; --q2:42%; --q3:50%;
+  }
+  #typerail .thead{text-shadow:0 1px 10px rgba(9,20,38,.7)}
+  /* the head line is read at arm's length here */
+  #typerail .thead, #typerail .stepback{font-size:11.5px; letter-spacing:.1em}
   .fpanel{padding:11px 12px 12px}
   /* ...and the type's plan goes altogether. Every row of this card is a
      row off the picture here, and the picture IS the flat: a thumbnail of
@@ -935,6 +1224,52 @@ body.floorview.flatview .planpager{display:none}
   .fpanel .fpprice{margin-top:11px; padding-top:10px}
   .fpanel .fpprice b{font-size:1.25rem}
   .fpanel .fpact{margin-top:11px}
+}
+
+/* A storey with three types (or one) left a hole beside its last card: the
+   odd one out takes the row. (The head line is the rail's first child, so an
+   odd count of cards puts the last of them on an even place.) */
+@media (max-width:1099px){ #typerail .tcard:last-child:nth-child(even){grid-column:1 / -1} }
+/* both of the card's buttons on one line each, in a column 300 px wide */
+@media (max-width:1099px){ .fpanel .fpact .btn{padding-inline:10px} }
+/* A small phone on its side is narrow enough for the docked layout and 360 px
+   tall: four cards two up took the lower half of the plate, and the flat's
+   card took the window. Both are a single strip along the foot here - the
+   types four across without their second line, the flat as one row: what it
+   is, what it costs, what to do about it. */
+@media (max-width:760px) and (orientation:landscape){
+  body.floorview #typerail{display:flex; flex-wrap:wrap}
+  #typerail .thead{flex:0 0 100%}
+  .tcard{flex:1 1 0; width:auto}
+  .tcard .m{display:none}
+  .fpanel{
+    flex:1 1 100%; display:grid; align-items:center; column-gap:16px;
+    grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  }
+  .fpanel .sub{display:none}
+  .fpanel .fpprice{
+    margin:0; padding:0 0 0 16px; border-top:0; border-left:1px solid rgba(255,248,239,.26);
+    flex-direction:column; align-items:flex-end; gap:2px;
+  }
+  .fpanel .fpact{margin:0}
+}
+/* A phone on its side keeps the column - it is 844 px wide - but has 390 px
+   of height to stand it in. The open flat's card was 453 px, its price and
+   its two buttons under the fold of a box that gave no sign it scrolled;
+   the second row of type cards went the same way. Cut to the phone card's
+   own contents, both fit the window whole. */
+@media (min-width:761px) and (max-width:1099px) and (max-height:520px){
+  #typerail, body.floorview.flatview #typerail{max-height:calc(100dvh - var(--head-h) - 20px)}
+  #typerail .thead{margin-top:14px}
+  body.floorview.flatview #typerail .thead{margin-top:8px}
+  .tcard img{display:none}
+  .fpanel{padding:11px 12px 12px}
+  .fpanel .fphead img{display:none}
+  .fpanel dl{display:none}
+  .fpanel .sub{display:block}
+  .fpanel .ar{font-size:1.6rem}
+  .fpanel .fpprice{margin-top:10px; padding-top:9px}
+  .fpanel .fpact{margin-top:10px}
 }
 
 /* What is left of the boot veil. The hero opens on a still of the scene
@@ -974,9 +1309,26 @@ body.floorview.flatview .planpager{display:none}
 @media (max-width:640px){
   .cells-2,.cells-3,.cells-4,.cells-5,.cells-6{grid-template-columns:1fr}
 }
+/* An odd count in two columns leaves a cell short, and the bed shows through
+   the hole as a grey block that reads as a card gone missing. The last one
+   takes the row instead; three short figures stay three across; and the five
+   key numbers go three over two. */
+@media (min-width:641px) and (max-width:980px){
+  .cells-3>:last-child:nth-child(odd){grid-column:1/-1}
+  .bigstats.cells-3{grid-template-columns:repeat(3,1fr)}
+  .bigstats.cells-3>:last-child{grid-column:auto}
+}
+@media (min-width:641px) and (max-width:1099px){
+  .nums.cells-5{grid-template-columns:repeat(6,1fr)}
+  .nums.cells-5>*{grid-column:span 2}
+  .nums.cells-5>:nth-child(n+4){grid-column:span 3}
+}
 
 .cell h3{font-size:1.05rem; text-transform:uppercase; letter-spacing:.005em; margin:16px 0 10px}
 .cell p{color:var(--ink-70); font-size:15px}
+/* A Georgian title runs to two lines where the English is one, and Mtavruli
+   has no ascender room: at the headings' 1.05 the lines touched. */
+@media (max-width:1099px){ .cell h3, .pay h3, .calc h3{line-height:1.22} }
 .sec--navy .cell p{color:var(--on-navy-dim)}
 .ico{width:28px; height:28px; color:var(--amber-700); display:block}
 .sec--navy .ico{color:var(--amber)}
@@ -998,12 +1350,18 @@ body.floorview.flatview .planpager{display:none}
 .nums .k.sm{font-size:clamp(1.05rem,1.5vw,1.4rem); line-height:1.25; text-transform:uppercase}
 .nums .l{margin-top:12px; font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--on-navy-dim)}
 .nums .hi{color:var(--amber)}
+@media (max-width:1099px){ .nums .l{font-size:12px; letter-spacing:.12em} }
 
 /* ------------------------------------------------------------ location */
 .walk{display:flex; align-items:center; gap:14px; padding:18px 20px !important}
 .walk svg{width:19px; height:19px; color:var(--amber-700); flex:0 0 auto}
 .walk .n{font-size:12.5px; font-weight:600; letter-spacing:.1em; text-transform:uppercase}
 .walk .m{margin-left:auto; font-size:13px; color:var(--ink-50); white-space:nowrap; font-variant-numeric:tabular-nums}
+/* Three across in half a tablet's width is 159 px a cell: the name ran over
+   its own minutes and into the next cell. Two across there, and a name that
+   is still too long breaks rather than pushing the time out. */
+@media (max-width:1099px){ .walk .n{min-width:0; overflow-wrap:anywhere} }
+@media (min-width:901px) and (max-width:1099px){ #walks{grid-template-columns:repeat(2,1fr)} }
 .mapcard{
   border:1px solid var(--line); min-height:240px; position:relative; overflow:hidden;
   display:grid; place-items:center; text-align:center; padding:34px; margin-bottom:18px;
@@ -1023,6 +1381,7 @@ body.floorview.flatview .planpager{display:none}
 .mapcard .pin{width:46px; height:46px; border:1px solid var(--line); color:var(--amber-700); display:grid; place-items:center; margin:0 auto 18px}
 .mapcard .addr{font-size:14px; font-weight:600; letter-spacing:.1em; text-transform:uppercase}
 .mapcard .sm{color:var(--ink-50); font-size:11px; letter-spacing:.16em; text-transform:uppercase; margin-top:9px}
+@media (max-width:1099px){ .mapcard .sm{font-size:12px; letter-spacing:.12em} }
 
 /* ------------------------------------------------- the filter's controls
    The chips, the sliders and the count the hero band is built from. The
@@ -1092,6 +1451,20 @@ body.floorview.flatview .planpager{display:none}
 .calc input[type=range]{-webkit-appearance:none; appearance:none; width:100%; height:1px; background:var(--on-navy-line); outline:none}
 .calc input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:14px; height:14px; background:var(--amber); cursor:pointer}
 .calc input[type=range]::-moz-range-thumb{width:14px; height:14px; background:var(--amber); border:0; border-radius:0; cursor:pointer}
+/* A hairline is no target for a thumb: the track took a touch only within a
+   few pixels of a 14 px square. The INPUT is 44 px tall here and the line is
+   drawn through the middle of it, so the whole band takes the finger and the
+   look is the same hairline; `pan-y` leaves the page its scroll. */
+@media (max-width:1099px), (pointer:coarse){
+  .calc input[type=range]{
+    height:44px; margin:0; cursor:pointer; touch-action:pan-y;
+    background:linear-gradient(var(--on-navy-line),var(--on-navy-line)) center/100% 1px no-repeat;
+  }
+  .calc input[type=range]::-webkit-slider-thumb{width:24px; height:24px}
+  .calc input[type=range]::-moz-range-thumb{width:24px; height:24px}
+  .calc .lrow{margin-bottom:0}
+  .calc .f{gap:10px}
+}
 .calc .out{border:1px solid var(--on-navy-line); padding:30px 26px; text-align:center}
 .calc .out .big{font-size:clamp(2rem,4vw,2.9rem); font-weight:600; letter-spacing:-.035em; color:var(--amber); line-height:1}
 .calc .out .lb{font-size:10.5px; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy-dim); margin-bottom:16px}
@@ -1102,6 +1475,16 @@ body.floorview.flatview .planpager{display:none}
   font-size:12px; font-weight:600; letter-spacing:.13em; text-transform:uppercase; color:var(--ink-70);
 }
 .urgency b{color:var(--amber-700)}
+@media (max-width:640px){ .urgency .btn{width:100%} }
+@media (max-width:1099px){
+  .pcard .ty, .pcard .lf, .pay .tag, .calc label, .calc .out .lb{font-size:12px; letter-spacing:.12em}
+}
+/* the figure stays whole on its line and the label beside it is what wraps:
+   "30% ·" over "$24,150" put one row of the three on a different baseline */
+@media (max-width:760px){
+  .calc .lrow b{flex:none; white-space:nowrap}
+  .calc .lrow label{min-width:0}
+}
 
 /* ------------------------------------------------------------- gallery */
 .tabs{display:flex; flex-wrap:wrap; margin-top:34px}
@@ -1135,6 +1518,17 @@ body.floorview.flatview .planpager{display:none}
 #reserve h3{font-size:1.2rem; text-transform:uppercase; letter-spacing:.06em; padding-right:34px}
 #reserve .rflat{padding:13px 14px; border:1px solid var(--line); font-weight:600; font-size:14px; line-height:1.45}
 #reserve .rflat.gone{color:var(--ink-50); text-decoration:line-through}
+@media (pointer:coarse){ #reserve .x{width:44px; height:44px; top:6px; right:6px} }
+/* On a phone on its side the dialog is 362 px tall and its one action was
+   under its own fold. Drawn in, the button is on the glass when it opens. */
+@media (max-width:1099px) and (max-height:520px){
+  #reserve form.lead-form{padding:14px 18px; gap:9px}
+  #reserve form.lead-form .f{gap:5px}
+  #reserve h3{font-size:1rem}
+  #reserve .rflat{padding:8px 12px}
+  #reserve form.lead-form input{padding-block:9px}
+  #reserve form.lead-form .btn{padding-block:12px; margin-top:2px}
+}
 
 /* ----------------------------------------------------------- developer */
 .logos{display:flex; flex-wrap:wrap; gap:1px; margin-top:38px; background:var(--on-navy-line); border:1px solid var(--on-navy-line)}
@@ -1142,6 +1536,9 @@ body.floorview.flatview .planpager{display:none}
   flex:1 1 180px; background:var(--navy); padding:20px 24px; text-align:center;
   font-size:10.5px; font-weight:600; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy-dim);
 }
+/* one name wraps to two lines and the rest of its row stood at the top of
+   their cells: every name is centred in its own */
+@media (max-width:1099px){ .logos span{display:flex; align-items:center; justify-content:center; min-height:57px} }
 .bigstats, #pricecards{margin-top:clamp(36px,4.5vw,64px)}
 .bigstats .k{font-size:clamp(2.2rem,4vw,3.3rem); font-weight:600; letter-spacing:-.035em; line-height:1; color:var(--amber)}
 .bigstats .l{margin-top:14px; font-size:10.5px; letter-spacing:.17em; text-transform:uppercase; color:var(--on-navy-dim)}
@@ -1164,6 +1561,8 @@ body.floorview.flatview .planpager{display:none}
 }
 .faq details[open] summary::before{transform:translateY(-50%) scaleY(0)}
 .faq .ans{padding:0 56px 24px 0; color:var(--ink-70); font-size:15px}
+/* 56 px of a 328 px column is a sixth of every line of the answer */
+@media (max-width:640px){ .faq .ans{padding-right:0} }
 
 /* ------------------------------------------------------------ last call */
 #contacts{background:var(--navy-900); color:var(--on-navy); position:relative; overflow:hidden}
@@ -1193,6 +1592,26 @@ form.lead-form.off{display:none}
 .done .ok{width:58px; height:58px; border:1px solid var(--ok); color:var(--ok); display:grid; place-items:center; margin:0 auto 20px}
 .done h3{font-size:1.2rem; text-transform:uppercase; letter-spacing:.06em; margin-bottom:12px}
 .done p{color:var(--ink-70)}
+@media (max-width:1099px){
+  /* 16 px, or iOS zooms the page into the field and leaves it there */
+  form.lead-form input, form.lead-form select{font-size:16px}
+  /* the select as one of the form's own square fields, its arrow set in as
+     far as the text is (the stroke is --navy) */
+  form.lead-form select{
+    -webkit-appearance:none; appearance:none; padding-right:44px; text-overflow:ellipsis;
+    background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%231d3559' stroke-width='1.6'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 16px center;
+  }
+}
+/* one column, but not a name and a number 760 px wide */
+@media (min-width:641px) and (max-width:900px){ #contacts form.lead-form, #contacts .done{max-width:560px} }
+/* the menu's booking button lands on the form (`header` in site.js), clear
+   of the bar - and still clear of it on a first visit, when the form is
+   aimed at 28 px lower than it comes to rest (`.rv`, not yet in) */
+@media (max-width:1040px){ #leadform{scroll-margin-top:36px} }
+@media (max-width:1099px){
+  form.lead-form label, form.lead-form .fine, .bigstats .l, .logos span{font-size:12px; letter-spacing:.12em}
+  form.lead-form .err{font-size:13px}
+}
 
 /* --------------------------------------------------------------- footer */
 #foot{background:var(--navy-900); color:var(--on-navy-dim); padding-block:clamp(44px,5vw,70px) 26px; font-size:14px; position:relative; z-index:1; border-top:1px solid var(--on-navy-line)}
@@ -1205,12 +1624,24 @@ form.lead-form.off{display:none}
 #foot a:hover{color:var(--amber)}
 #foot ul{list-style:none; margin:0; padding:0; display:grid}
 #foot li{padding:8px 0; border-top:1px solid var(--on-navy-line)}
+/* a link is its whole row under a thumb, not a 20 px line of type in it */
+@media (max-width:1099px){
+  #foot li{display:flex; align-items:center; min-height:44px}
+  #foot li:has(>a){padding:0}
+  #foot li>a{display:flex; align-items:center; flex:1; min-height:44px}
+  #foot{padding-bottom:calc(26px + env(safe-area-inset-bottom))}
+}
 #foot .ka{font-family:'Noto Sans Georgian',Jost,sans-serif; margin-top:10px; display:block}
 #foot .bar{
   margin-top:clamp(30px,4vw,52px); padding-top:22px; border-top:1px solid var(--on-navy-line);
   display:flex; flex-wrap:wrap; gap:12px 30px; justify-content:space-between; font-size:11.5px; line-height:1.7;
 }
 #foot .bar p{max-width:70ch}
+/* (after the two rules they raise: of equal weight, the later one is read) */
+@media (max-width:1099px){
+  #foot h4{font-size:12px; letter-spacing:.12em}
+  #foot .bar{font-size:12.5px}
+}
 
 /* what a pointer gets and a finger does not, and the other way round */
 .narrow{display:none}
@@ -1234,12 +1665,21 @@ form.lead-form.off{display:none}
   #hero .intro{opacity:0; transform:translateY(20px);
     animation:rise .9s cubic-bezier(.2,.7,.2,1) forwards; animation-delay:var(--d, 0s)}
   @keyframes rise{ to{opacity:1; transform:none} }
+  /* (held until the words are the right ones - see the language, below) */
+  html:not([data-lang]) #hero .intro{animation-play-state:paused}
   /* an answer opening */
   .faq details[open] .ans{animation:rise-sm .4s cubic-bezier(.2,.7,.2,1)}
   @keyframes rise-sm{ from{opacity:0; transform:translateY(-6px)} to{opacity:1; transform:none} }
   /* a button lifts under the pointer */
   .btn{transition:background .18s, color .18s, border-color .18s, transform .2s cubic-bezier(.2,.7,.2,1)}
-  .btn:hover{transform:translateY(-2px)}
+  @media (hover:hover){
+    .btn:hover{transform:translateY(-2px)}
+    /* ...and takes the strip it left with it. A pointer on the bottom 2 px
+       was lifted OFF: hover lost, the button dropped back under it, hover
+       again - navy and amber chattering for as long as it rested there. */
+    .btn{position:relative}
+    .btn:hover::before{content:""; position:absolute; inset:100% -1px auto; height:3px}
+  }
 }
 
 /* ---------------------------------------------------------- language
@@ -1247,6 +1687,15 @@ form.lead-form.off{display:none}
    one that is on is not a button - there is nothing to press - so it is
    marked rather than outlined, and the pair sits on the same baseline as
    the phone number beside it. */
+/* The markup is English and the page opens in Georgian, put in by site.js a
+   few frames after the first paint: the header's words changed width and
+   shuffled along the navy, and the hero's first line was swapped half way
+   up its rise. So what is translated on the first screen is held back until
+   the language is known (`data-lang`, i18n.js `applyLang`) - and is let go
+   after 4 s whatever happens, so a script that never came hides nothing. */
+html:not([data-lang]) #head .wrap > :not(.logo),
+html:not([data-lang]) #hero .wrap{animation:lang-wait 4s steps(1, end) both}
+@keyframes lang-wait{from{visibility:hidden} to{visibility:visible}}
 .lang{display:flex; align-items:center; gap:2px; margin-left:4px}
 .lang button{
   background:none; border:0; padding:5px 7px; cursor:pointer; font:inherit;
@@ -1262,6 +1711,16 @@ form.lead-form.off{display:none}
 @media (max-width:900px){
   .lang{margin-left:auto; margin-right:2px}
   .lang button{padding:5px 5px}
+}
+/* ...but with the number in the bar the auto margin is the number's: two of
+   them split the room and left it adrift in the middle of a tablet's header */
+@media (min-width:621px) and (max-width:900px){ .lang{margin-left:4px} }
+@media (max-width:1040px){ .lang button{min-width:44px; min-height:44px} }
+/* Scrolled 24 px the bar goes cream while it is still over the hero, and the
+   pair kept its on-navy cream: cream on cream until the hero had gone. */
+@media (max-width:1099px){
+  #head.onhero.solid .lang button{color:var(--ink-50)}
+  #head.onhero.solid .lang button[aria-current=true]{color:var(--ink)}
 }
 
 /* ------------------------------------------------------ the flat picker
@@ -1288,7 +1747,8 @@ form.lead-form.off{display:none}
 .frow{
   display:grid; grid-template-columns:64px minmax(0,1.3fr) minmax(0,.6fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr); gap:10px; align-items:center;
   padding:10px 16px; background:var(--paper); border:0; text-align:left; cursor:pointer; font-size:13.5px;
-  font-variant-numeric:tabular-nums; transition:background .14s;
+  /* (the ink with the ground: alone, the ground left navy type on navy) */
+  font-variant-numeric:tabular-nums; transition:background .14s, color .14s;
 }
 .frow:hover{background:var(--cream)}
 .frow.on{background:var(--navy); color:var(--on-navy)}
@@ -1338,22 +1798,47 @@ form.lead-form.off{display:none}
 body.ph .fdnotes{display:block}
 .pcard .ar{margin-top:8px; font-size:12px; color:var(--ink-70); font-variant-numeric:tabular-nums}
 
-@media (max-width:900px){
-  .pickmain, .fside{grid-column:1/-1}
-  .fside{position:static; margin-top:var(--gap)}
-  .frow{grid-template-columns:50px minmax(0,1fr) minmax(0,.5fr) minmax(0,1fr) minmax(0,1fr); padding:10px 12px}
-  .frow .pr, .frow .st, .fhd span:nth-child(6), .fhd span:nth-child(7){display:none}
+/* Below the desk the status goes - it is the colour down the row's left
+   edge - and the PRICE stays: it is the one figure a buyer runs down the
+   list for. (On a tablet held sideways the list is two thirds of the window
+   and seven columns were 47 px for the floor: its Georgian heading ran into
+   the next one and every type broke over two lines.) */
+@media (max-width:1099px){
+  .frow{grid-template-columns:50px minmax(0,.8fr) minmax(70px,.7fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr); padding:10px 12px}
+  .frow .st, .fhd span:nth-child(7){display:none}
   .frow{box-shadow:inset 4px 0 0 var(--gone)}
   .frow.st-available{box-shadow:inset 4px 0 0 var(--ok)}
   .frow.st-reserved{box-shadow:inset 4px 0 0 var(--hold)}
   .fhd{box-shadow:none}
-  .flist{max-height:60vh}
+}
+@media (max-width:900px){
+  .pickmain, .fside{grid-column:1/-1}
+  .fside{position:static; margin-top:var(--gap)}
+  /* a list that has reached its end hands the thumb on to the popup, so
+     the flat's card under it is one stroke away */
+  .flist{max-height:60vh; overscroll-behavior:auto}
   .pickfilters{flex-wrap:wrap}
 }
-@media (max-width:520px){
-  .frow{grid-template-columns:44px minmax(0,1fr) minmax(0,.5fr) minmax(0,1fr); font-size:12.5px}
+/* a phone on its side: 60% of 390 px was four rows - the list takes the
+   window under the popup's bar instead */
+@media (max-width:1099px) and (max-height:520px){
+  .flist{max-height:calc(100vh - var(--head-h) - 24px); max-height:calc(100dvh - var(--head-h) - 24px)}
+}
+@media (pointer:coarse){
+  .pickfilters .chip{min-height:44px; min-width:44px}
+  .btn--sm{min-height:44px}
+}
+@media (max-width:640px){
+  /* Four columns is what a phone holds, and they are the flat, its floor,
+     its area and its price. The entrance and the type make way: both are
+     chips in the filter above and lines on the flat's card below. (The
+     floor's column is a fixed width: at half a share the Georgian heading
+     ran out of it and into the next one.) */
+  .frow{grid-template-columns:44px 76px minmax(0,1fr) minmax(0,1fr)}
+  .frow:not(.fhd) > span:nth-of-type(1), .fhd span:nth-child(2),
   .frow:not(.fhd) > span:nth-of-type(3), .fhd span:nth-child(4){display:none}
 }
+@media (max-width:520px){ .frow{font-size:12.5px} }
 @media (max-width:520px){
   .pickfilters{padding:14px 14px 16px; gap:12px 18px}
   .pickfilters .fld{gap:7px}
@@ -1367,13 +1852,19 @@ body.ph .fdnotes{display:block}
    same family. `pointer-events:auto` for the same reason as the room bar:
    the hero lets every drag through to the canvas. */
 #walkhud{
-  position:absolute; left:clamp(14px,2.2vw,32px); top:calc(var(--head-h) + 14px); z-index:6;
+  position:absolute; left:max(clamp(14px,2.2vw,32px), env(safe-area-inset-left)); top:calc(var(--head-h) + 14px); z-index:6;
   display:grid; grid-template-columns:auto auto; grid-template-areas:"card lift" "map lift" "out lift";
   gap:8px 10px; align-items:start; pointer-events:auto;
   animation:walkhud-in .35s ease-out both;
 }
 #walkhud[hidden]{display:none}
-@keyframes walkhud-in{from{opacity:0; transform:translateY(-8px)} to{opacity:1; transform:none}}
+/* The HUD only slides; the fade is its pieces' own, as on the room bar and
+   for the same reason - under a parent that had faded, the card's glass
+   was never blurred at all, during the walk or after. (The lift's stops are
+   left out: they are rebuilt at every floor and must not come up again.) */
+@keyframes walkhud-in{from{transform:translateY(-8px)} to{transform:none}}
+#walkhud .wh-card, #wh-map, #wh-out{animation:hud-in .35s ease-out both}
+@keyframes hud-in{from{opacity:0} to{opacity:1}}
 #walkhud .wh-card{
   grid-area:card; display:flex; flex-direction:column; gap:3px; min-width:200px; padding:10px 14px;
   background:rgba(13,27,48,.72); border:1px solid rgba(255,248,239,.26);
@@ -1395,9 +1886,10 @@ body.ph .fdnotes{display:block}
   width:44px; height:34px; padding:0; cursor:pointer; font:inherit; font-size:13px; font-weight:700;
   color:#fff8ef; background:rgba(13,27,48,.72); border:1px solid rgba(255,248,239,.26);
   backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3);
-  transition:border-color .15s, background .15s;
+  transition:border-color .15s, background .15s, color .15s;
 }
-.wstop:hover:not(:disabled), .wstop:focus-visible{background:rgba(13,27,48,.9); border-color:rgba(229,175,105,.75); outline:none}
+.wstop:focus-visible{background:rgba(13,27,48,.9); border-color:rgba(229,175,105,.75); outline:none}
+@media (hover:hover){ .wstop:hover:not(:disabled){background:rgba(13,27,48,.9); border-color:rgba(229,175,105,.75); outline:none} }
 .wstop[data-at]{background:var(--amber); color:var(--navy); border-color:var(--amber)}
 .wstop[data-to]{border-color:var(--amber); color:var(--amber)}
 .wstop:disabled{cursor:default}
@@ -1440,13 +1932,35 @@ html.touch #walkhint{bottom:calc(150px + env(safe-area-inset-bottom))}
 .pent[data-off]{pointer-events:none}
 .pent:hover, .pent:focus-visible{background:rgba(29,53,89,1); color:var(--amber); outline:none}
 @media (max-width:760px){
-  #walkhud{grid-template-columns:auto auto; top:calc(var(--head-h) + 8px); gap:6px}
+  /* on the page's own gutter, under the logo's box */
+  #walkhud{grid-template-columns:auto auto; top:calc(var(--head-h) + 8px); gap:6px;
+    left:max(16px, env(safe-area-inset-left))}
   #walkhud .wh-card{min-width:150px; padding:7px 10px}
   #wh-map{width:180px; height:90px}
   .wstop{width:38px; height:30px; font-size:12px}
-  #walkhint{white-space:normal; max-width:88vw; text-align:center; font-size:10px}
+  #walkhint{white-space:normal; max-width:88vw; text-align:center; font-size:11px}
 }
-@media (prefers-reduced-motion:reduce){ #walkhud{animation:none} }
+@media (pointer:coarse){
+  #wh-out{height:44px}
+  .wstop{width:44px; height:44px}
+}
+/* A phone on its side. The HUD's column ran 275 px down a 390 px window and
+   the left stick starts at 260: the map and the way out lay UNDER the stick,
+   which takes every touch, so there was no leaving the walk. Here the HUD is
+   a row across the top - the card and the way out, the map beside them - and
+   the hint goes down between the two sticks. */
+@media (max-width:1099px) and (max-height:520px) and (orientation:landscape){
+  #walkhud{grid-template-columns:auto auto auto; grid-template-areas:"card map lift" "out map lift";
+    top:calc(var(--head-h) + 8px); gap:6px 8px}
+  #walkhud .wh-card{min-width:150px; padding:7px 10px}
+  #wh-map{width:168px; height:84px}
+  #wh-stops{flex-direction:row; flex-wrap:wrap; max-width:150px}
+  html.touch #walkhint{
+    bottom:calc(26px + env(safe-area-inset-bottom)); white-space:normal; text-align:center;
+    max-width:calc(100vw - 300px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+}
+@media (prefers-reduced-motion:reduce){ #walkhud, #walkhud .wh-card, #wh-map, #wh-out{animation:none} }
 /* Walking: the cards, the plan's badges, the room bar and the street's
    navy scrim all stand down - the whole window is the building the visitor
    is standing in, and the HUD carries its own glass. Specific enough to win
@@ -1454,16 +1968,21 @@ html.touch #walkhint{bottom:calc(150px + env(safe-area-inset-bottom))}
 html body.walkview #flatcard, html body.walkview #typerail, html body.walkview #roombar,
 html body.walkview #roomdots, html body.walkview #planbadges, html body.walkview #planents,
 html body.walkview #floorlabel, html body.walkview #planpager, html body.walkview #roomhint{display:none}
-html body.walkview #hero::before{background:none}
+/* (faded out, each stop to nothing, not struck: it was gone in one frame
+   with the camera still on its way in) */
+html body.walkview #hero::before{--w0:0; --w1:0; --w2:0; --w3:0; --w4:0; --f0:0; --f1:0; --f2:0}
 /* ...and the header's own navy fade and the page's sections go too: walking,
    the window is the room, edge to edge. What stays is the brand, the language
    and the booking - the HUD carries the rest. */
-html body.walkview #hero::after{background:none}
+html body.walkview #hero::after{opacity:0}
 html body.walkview #head #nav, html body.walkview #head .tel, html body.walkview #head .burger{display:none}
 /* the two that stay wear the HUD's glass, so a white wall behind them cannot take them */
 html body.walkview #head .logo, html body.walkview #head .lang{
   padding:6px 12px 6px 7px; background:rgba(13,27,48,.62); border:1px solid rgba(255,248,239,.2);
   backdrop-filter:blur(14px) saturate(1.3); -webkit-backdrop-filter:blur(14px) saturate(1.3)}
 html body.walkview #head .lang{padding:6px 10px; margin-left:auto}
+/* (its buttons are a thumb tall there, so the box needs no padding of its
+   own to stand as tall as the logo's) */
+@media (max-width:1040px){ html body.walkview #head .lang{padding-block:1px} }
 /* the floor view's open flat: its "Walk it" sits beside the booking, on the navy card */
 .fpanel .fpact .btn--ghost{--fg:#fff8ef; --bd:rgba(255,248,239,.45)}

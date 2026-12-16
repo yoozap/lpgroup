@@ -1280,15 +1280,38 @@ def build_level(plan, lid, geo, lay, report):
             if d is None:
                 continue
             W = W.difference(d['gap'])
-            a2 = unit((d['closed_end'][0] - d['hinge'][0], d['closed_end'][1] - d['hinge'][1]))
-            n2 = (-a2[1], a2[0])
-            cs = sorted(dot(p, n2) for p in d['gap'].exterior.coords[:-1])
-            ss = sorted(dot(p, a2) for p in d['gap'].exterior.coords[:-1])
-            d['frame'] = (a2, n2, ss[0], ss[-1], cs[0], cs[-1], dot(d['hinge'], n2))
-            d['sides'] = [('corr', None), ('terrace', None)]
-            d['centre'] = list(c_)
-            d['flat'] = None
-            doors.append(d)
+            # A way out onto a terrace is a glazed door, and over 1.2 m it is
+            # a pair: one blank leaf as wide as the opening (1.75 m at the
+            # east corridor, 1.39 m at the stair house) read as a wall panel
+            # with a handle on it (owner, 2026-12-15).
+            d['glazed'] = True
+            pair = [d]
+            if w_ > 1.2:
+                h0, h1 = d['hinge'], d['closed_end']
+                sw = [(d['open_end'][0] - h0[0]) / w_, (d['open_end'][1] - h0[1]) / w_]
+                # ...as the +4.800 sheet draws them (it draws both, the
+                # extraction caught neither): two equal leaves at the east
+                # corridor's end, and at the stair house one 0.86 m leaf on
+                # the west jamb with a narrow one beside it - a leaf and a half.
+                wa = 0.86 if w_ <= 1.5 else w_ / 2
+                ax_ = [(h1[0] - h0[0]) / w_, (h1[1] - h0[1]) / w_]
+                mid_ = [h0[0] + ax_[0] * wa, h0[1] + ax_[1] * wa]
+                pair = []
+                for hg, wl in ((h0, wa), (h1, w_ - wa)):
+                    e = dict(d)
+                    e.update(hinge=list(hg), closed_end=list(mid_), width=wl,
+                             open_end=[hg[0] + sw[0] * wl, hg[1] + sw[1] * wl])
+                    pair.append(e)
+            for d in pair:
+                a2 = unit((d['closed_end'][0] - d['hinge'][0], d['closed_end'][1] - d['hinge'][1]))
+                n2 = (-a2[1], a2[0])
+                cs = sorted(dot(p, n2) for p in d['gap'].exterior.coords[:-1])
+                ss = sorted(dot(p, a2) for p in d['gap'].exterior.coords[:-1])
+                d['frame'] = (a2, n2, ss[0], ss[-1], cs[0], cs[-1], dot(d['hinge'], n2))
+                d['sides'] = [('corr', None), ('terrace', None)]
+                d['centre'] = list(c_)
+                d['flat'] = None
+                doors.append(d)
             notes.append('opening %s between %s corridor and the terrace has no leaf on the sheet; door made' %
                          ([round(v, 2) for v in c_], lid))
 
@@ -1576,7 +1599,7 @@ def build_level(plan, lid, geo, lay, report):
         body = 1 if tm >= t0 else -1
         nb = (n[0] * body, n[1] * body)
         vs = 1 if (nb[0] * a[1] + (-nb[1]) * a[0]) > 0 else -1
-        style = 'glazed' if d['kind'] in ('balcony', 'street') else ('entrance' if d['kind'] == 'entrance' else 'room')
+        style = 'glazed' if d['kind'] in ('balcony', 'street') or d.get('glazed') else ('entrance' if d['kind'] == 'entrance' else 'room')
         hgt = (BDOOR_H if d['kind'] == 'balcony' else DOOR_H) - 0.02
         mid = leaf_mesh(geo, style, w, vs, hgt)
         node = nm(tok, d['id'] + '_swing', MAT_TRIM if style == 'glazed' else (MAT_ENTR if style == 'entrance' else MAT_LEAF))

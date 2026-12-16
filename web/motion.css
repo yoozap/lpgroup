@@ -1,0 +1,80 @@
+/* The page's motion, taken whole from the Wine Journal landing at the
+   owner's word (2026-12-16: "the same animation on scroll, on refresh too,
+   with the same transitions"). motion.js puts `mo` on <html> and gives
+   every entering piece (data-sp) a progress --p: 0 as its top comes onto the
+   screen, 1 a quarter of the screen higher, and back again on the way down.
+   A block (.rv) no longer comes in whole on a timer: it stays put and its
+   children enter one after another. */
+@property --p { syntax:'<number>'; inherits:false; initial-value:0; }
+.mo .rv{opacity:1; transform:none; transition:none}
+.mo [data-sp]{opacity:var(--p, 0); transform:translateY(calc((1 - var(--p, 0)) * 40px))}
+.mo [data-sp=scale]{transform:scale(calc(.9 + var(--p, 0) * .1))}
+
+/* The opening, that page's too, a tenth of a second apart: the header drops
+   in, the headline rises from behind a mask a line at a time (motion.js
+   wraps the lines), then the lead fades in, the button fades and scales up,
+   and the entrances fade in. `entered` goes on after two seconds, so a
+   headline rewritten by a language switch does not play it again. */
+@media (prefers-reduced-motion:no-preference){
+  .mo:not(.entered) #head{animation:mo-nav .4s ease-in-out backwards}
+  .mo #hero h1 .ln{display:block; overflow:hidden; padding:.12em 0; margin:-.12em 0}
+  .mo #hero h1 .ln > span{display:block}
+  .mo:not(.entered) #hero h1:not(.lined){visibility:hidden}
+  .mo:not(.entered) #hero h1 .ln > span{animation:mo-line .4s ease-in-out .1s backwards}
+  .mo:not(.entered) #hero h1 em.ln > span{animation-delay:.2s}
+  .mo #hero .intro{opacity:1; transform:none; animation:mo-fade .4s ease-in-out backwards; animation-delay:0s}
+  .mo #hero h1.intro{animation:none}
+  .mo #hero .lead.intro{animation-delay:.3s}
+  .mo #hero .heroact.intro{animation-name:mo-pop; animation-delay:.4s}
+  .mo #hero .walkin.intro{animation-delay:.5s}
+  @keyframes mo-nav{ from{opacity:0; transform:translateY(-100%)} }
+  @keyframes mo-line{ from{transform:translateY(120%)} }
+  @keyframes mo-fade{ from{opacity:0} }
+  @keyframes mo-pop{ from{opacity:0; transform:scale(.9)} }
+}
+
+/* ------------------------------------------------------- illustrations
+   Every icon is a small flat drawing that builds itself up as it comes on
+   screen, the way the Wine Journal's Lottie drawings do: the disc first,
+   then the shapes popping in, then the lines drawn. One progress for the
+   drawing (--ip, inherited, set by motion.js); each part plays over its own
+   stretch of it, `--a` to `--a + --b`. */
+.ill{display:block; width:100%; height:100%; overflow:visible;
+  --c1:var(--navy); --c2:#2c4b7a; --c3:var(--amber); --c4:var(--amber-700);
+  --c5:#a9bbd3; --c6:var(--paper); --c7:var(--sand); --disc:var(--paper-2); --green:#3c7a57; --green2:#2f6646}
+.sec--paper .ill{--disc:var(--cream)}
+.sec--navy .ill{--c1:var(--on-navy); --c2:#d9ccb9; --c5:var(--navy-900); --c6:var(--navy);
+  --disc:rgba(246,236,224,.09)}
+.ill .disc{fill:var(--disc)}
+.ill .f1{fill:var(--c1)} .ill .f2{fill:var(--c2)} .ill .f3{fill:var(--c3)} .ill .f4{fill:var(--c4)}
+.ill .f5{fill:var(--c5)} .ill .f6{fill:var(--c6)} .ill .f7{fill:var(--c7)}
+.ill .fg{fill:var(--green)} .ill .fg2{fill:var(--green2)}
+.ill .s1{stroke:var(--c1)} .ill .s3{stroke:var(--c3)} .ill .s4{stroke:var(--c4)}
+.ill .s6{stroke:var(--c6)} .ill .s7{stroke:var(--c7)}
+.ill [class*=" s"], .ill [class^="s"]{fill:none; stroke-linecap:round; stroke-linejoin:round}
+.ill [data-a]{--q:clamp(0, (var(--ip, 1) - var(--a, 0)) / var(--b, .3), 1)}
+/* a shape pops: from four fifths of its size, on its own middle */
+.ill [data-a=p]{transform-box:fill-box; transform-origin:center;
+  opacity:min(1, var(--q) * 3); transform:scale(calc(.55 + var(--q) * .45))}
+/* ...or comes up into place */
+.ill [data-a=r]{opacity:min(1, var(--q) * 2.5); transform:translateY(calc((1 - var(--q)) * 14px))}
+/* ...and a line is drawn from its first point to its last (pathLength is 1) */
+.ill [data-a=d]{stroke-dasharray:1; stroke-dashoffset:calc(1 - var(--q)); opacity:min(1, var(--q) * 20)}
+
+/* the boxes the drawings stand in: the 28 px glyphs they replace were too
+   small for a picture to read */
+.mo .ico.has-ill{width:108px; height:108px; margin-left:-9px}
+.mo .ico.has-ill svg{width:100%; height:100%}
+.mo .mapcard .pin.has-ill{width:108px; height:108px; border:0; background:none}
+.mo .mapcard .pin.has-ill svg{width:100%; height:100%}
+@media (max-width:719px){ .mo .ico.has-ill{width:92px; height:92px; margin-left:-8px} }
+
+/* The line glyphs that stay glyphs (ticks in a list, the places' signs, the
+   padlock) are drawn the same way. The rule is on the symbol's own shapes;
+   --ip reaches them from the <svg> that uses the symbol, and where nothing
+   sets it they are simply whole. */
+.mo symbol > *{stroke-dasharray:1; stroke-dashoffset:calc(1 - var(--ip, 1))}
+
+@media (prefers-reduced-motion:reduce){
+  .mo [data-sp]{opacity:1 !important; transform:none !important}
+}

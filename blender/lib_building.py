@@ -595,6 +595,65 @@ def _l01_sheet():
 L01_RUNS, L01_DOORS = _l01_sheet()
 
 
+def _l01_exits():
+    """Centres of the L01 doors the interior MADE between a corridor and the
+    terrace (plan_meta `made`, kind common). A recess one of them opens
+    into is the way out onto the terrace, so it carries no railing: the
+    corridor's east door used to open onto the back of a balustrade."""
+    out = []
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        'web', 'plan_meta.json')
+    try:
+        with open(path) as f:
+            pm = json.load(f)
+        L = [l for l in pm['levels'] if l['id'] == 'L01'][0]
+        for d in L.get('doors', []):
+            if d.get('made') and d.get('kind') == 'common':
+                (hx, hy), w, a = d['hinge'], d['w'], math.radians(d['shut'])
+                out.append((hx + 0.5 * w * math.cos(a), hy + 0.5 * w * math.sin(a)))
+    except (OSError, ValueError, KeyError, IndexError) as e:
+        print('[blocks] no L01 terrace exits from plan_meta.json (%s)' % e)
+    return out
+
+
+L01_EXITS = _l01_exits()
+
+
+def _l01_exit_spans():
+    """The same doors as openings: (axis the leaves run along, the line's
+    other coordinate, lo, hi), a pair's two leaves joined into one."""
+    segs = []
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        'web', 'plan_meta.json')
+    try:
+        with open(path) as f:
+            pm = json.load(f)
+        L = [l for l in pm['levels'] if l['id'] == 'L01'][0]
+        for d in L.get('doors', []):
+            if d.get('made') and d.get('kind') == 'common':
+                (hx, hy), w, a = d['hinge'], d['w'], math.radians(d['shut'])
+                ex, ey = hx + w * math.cos(a), hy + w * math.sin(a)
+                if abs(ex - hx) < 0.05:
+                    segs.append(['y', hx, min(hy, ey), max(hy, ey)])
+                elif abs(ey - hy) < 0.05:
+                    segs.append(['x', hy, min(hx, ex), max(hx, ex)])
+    except (OSError, ValueError, KeyError, IndexError):
+        return []
+    segs.sort()
+    out = []
+    for g in segs:
+        if out and out[-1][0] == g[0] and abs(out[-1][1] - g[1]) < 0.05 and g[2] - out[-1][3] < 0.08:
+            out[-1][3] = max(out[-1][3], g[3])
+        else:
+            out.append(list(g))
+    return [tuple(g) for g in out]
+
+
+L01_EXIT_SPANS = _l01_exit_spans()
+EXIT_HEAD = 2.16      # the hole's head: the interior's 2.10 leaf and its frame
+EXIT_JAMB = 0.06      # ...and what the hole leaves each side of the pair
+
+
 def _balcony_doors():
     """{level: [(hinge, closed end)]} - every glazed leaf the interior hangs
     onto a balcony or loggia (web/plan_meta.json, written by
@@ -1048,6 +1107,27 @@ def build_storey(lev_id, z, data_lev, colls, meta):
     walls = {('A', 'dark'): MB(), ('B', 'dark'): MB(), ('A', 'light'): MB(),
              ('B', 'light'): MB()}
     first = (lev_id == 'L01')
+    freed = []      # (axis, face, lo, hi, the recess's old rect): mouth given back to the wall
+    if first:
+        # L01's envelope is L02's, and L02 has a loggia where L01's corridor
+        # runs out to the terrace: the pair of doors stood half in that
+        # loggia's mouth and half behind the pier beside it. The loggia
+        # stops short of the doors, and the wall it leaves is holed for them.
+        for (eax, ec, ea, eb) in L01_EXIT_SPANS:
+            for r in recs:
+                if r.axis != eax or abs(ec - r.face) > 0.6:
+                    continue
+                was = r.rect()
+                if r.s0 < ea < r.s1 and eb > r.s1 - 0.2:
+                    old, r.s1 = r.s1, ea - EXIT_JAMB - LOG_RET
+                    freed.append((r.axis, r.face, r.s1 + 0.03, old, was))
+                elif r.s0 < eb < r.s1 and ea < r.s0 + 0.2:
+                    old, r.s0 = r.s0, eb + EXIT_JAMB + LOG_RET
+                    freed.append((r.axis, r.face, old, r.s0 - 0.03, was))
+                else:
+                    continue
+                print('[blocks] L01 recess %s cut back to %.2f..%.2f for the terrace exit %.2f..%.2f' %
+                      ([round(v, 2) for v in was], r.s0, r.s1, ea, eb))
     floors = {'A': MB(), 'B': MB()}
     lin01 = {'A': MB(), 'B': MB()}
     O1 = clean_poly(LEVELS['L01']['outline']['outline']) if first else None
@@ -1088,6 +1168,28 @@ def build_storey(lev_id, z, data_lev, colls, meta):
             if axis == 'x' and p < JOINT_X < q:
                 pieces = [(p, JOINT_X - JOINT_GAP), (JOINT_X + JOINT_GAP, q)]
             for (u, v) in pieces:
+                # the outline is notched round every loggia, so the stretch a
+                # cut-back loggia gives up comes back as its back wall and its
+                # cheek, inside the storey: drop those, and run the wall on the
+                # face across the stretch instead
+                gone = False
+                for (fax, fc, flo, fhi, (x0, y0, x1, y1)) in freed:
+                    on_face = (fax == axis and abs(fc - c) < 0.05)
+                    if on_face:
+                        if abs(u - fhi) < 0.1:
+                            u = flo
+                        elif abs(v - flo) < 0.1:
+                            v = fhi
+                        continue
+                    ms = 0.5 * (u + v)
+                    mx, my = (ms, c) if axis == 'x' else (c, ms)
+                    slo, shi = (flo, fhi)
+                    inx = (x0 - 0.05 <= mx <= x1 + 0.05) and (y0 - 0.05 <= my <= y1 + 0.05)
+                    along = my if fax == 'y' else mx
+                    if inx and slo - 0.1 <= along <= shi + 0.1:
+                        gone = True
+                if gone:
+                    continue
                 end_kind = {}
                 for s in (u, v):
                     at_lo = abs(s - lo) < 1e-3; at_hi = abs(s - hi) < 1e-3
@@ -1174,6 +1276,15 @@ def build_storey(lev_id, z, data_lev, colls, meta):
                 for (s0, s1) in extra:
                     holes.append((s0 - u, s1 - u, z + WIN_SILL, z + WIN_SILL + WIN_H))
                     wins.append((s0, s1, WIN_SILL, WIN_H, WIN_W, True))
+                # L01: the corridor's doors onto the terrace, where they stand in this wall
+                exits = []
+                if first and not gable:
+                    for (eax, ec, ea, eb) in L01_EXIT_SPANS:
+                        if eax == axis and abs(ec - c) < 0.6 and ea - EXIT_JAMB > u + 0.05 and eb + EXIT_JAMB < v - 0.05:
+                            exits.append((ea - EXIT_JAMB - u, eb + EXIT_JAMB - u, z - 0.01, z + EXIT_HEAD))
+                            print('[blocks] L01 wall %s %.2f (%.2f..%.2f): holed for the terrace exit %.2f..%.2f' %
+                                  (axis, c, u, v, ea, eb))
+                holes += exits
                 # trims at the ends
                 trims = []
                 for s, side in ((u, 0), (v, 1)):
@@ -1201,6 +1312,10 @@ def build_storey(lev_id, z, data_lev, colls, meta):
                         if lb - la > 0.05:
                             wall_cells(lin01[blk], P0, t, mI, la, lb, WALL_T, WALL_T + LIN_L01_T,
                                        z, z + H, holes)
+                    # ...and over the exit's head, where the interior builds no wall either
+                    for (h0, h1, _, _) in exits:
+                        wall_cells(lin01[blk], P0, t, mI, max(sa, h0 - 0.1), min(sb, h1 + 0.1),
+                                   WALL_T, WALL_T + LIN_L01_T, z, z + H, holes)
                 # the window modules
                 for (s0, s1, sill, hh, w, added) in wins:
                     parts = window_module(w, hh, slot=gable)
@@ -1316,9 +1431,16 @@ def build_storey(lev_id, z, data_lev, colls, meta):
         # the ends: s0 is the module's left side when it runs forward
         ends_lo, ends_hi = (r.cheek_lo, r.trim_lo), (r.cheek_hi, r.trim_hi)
         el, er = (ends_lo, ends_hi) if forward else (ends_hi, ends_lo)
+        rail = r.rail
+        if rail and lev_id == 'L01':
+            rx0, ry0, rx1, ry1 = r.rect()
+            if any(rx0 - 0.6 <= ex <= rx1 + 0.6 and ry0 - 0.6 <= ey <= ry1 + 0.6 for (ex, ey) in L01_EXITS):
+                rail = False
+                print('[blocks] L01 recess at %s: a terrace exit opens into it, no railing' %
+                      ([round(v, 2) for v in (rx0, ry0, rx1, ry1)],))
         parts = loggia_module(op, r.d, r.kind, lv, oneway=oneway, gap=gap,
                               back=back or None, sides=sides,
-                              cheeks=(el[0], er[0]), trims=(el[1], er[1]), rail=r.rail,
+                              cheeks=(el[0], er[0]), trims=(el[1], er[1]), rail=rail,
                               bdoors=bdoors)
         meta['lg'] += 1
         nm = '%s_%s_lg%03d' % (blk, lev_id, meta['lg'])

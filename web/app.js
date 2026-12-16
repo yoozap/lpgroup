@@ -372,7 +372,7 @@ async function deviceLook( forcedGL ) {
  * the shot moves, where the temporal AA has motion to hide it under. */
 const AO_MOVE = + ( __q.get( 'aomove' ) ?? 0.5 );
 function setAoScale( still ) {
-	if ( aoPass ) aoPass.resolutionScale = still ? 1 : AO_MOVE;
+	if ( aoPass ) aoPass.resolutionScale = still || sharpNow() ? 1 : AO_MOVE;
 }
 const FRAME_CEIL = + ( new URLSearchParams( location.search ).get( 'ceil' ) ?? 18.5 );
 /* ...at SIXTY. The ceiling above is a 60 Hz interval plus a margin, and the
@@ -400,7 +400,40 @@ let dispIv = DISP_PIN, dispCeil = FRAME_CEIL;
  * buy about twice the pixels while it moves, and a hand-held screen shows
  * the density far more than it shows the frame rate. */
 const PHONE_CEIL = + ( __q.get( 'phoneceil' ) || 37 );
-const frameCeil = () => DEVICE.mobile ? Math.max( dispCeil, PHONE_CEIL ) : dispCeil;
+/* ...and a visitor ON FOOT, or with a flat open, is asked for FORTY on a
+ * desktop. Owner, 2026-12-15: "the quality breaks when I move the camera" -
+ * and it did, by design: held to sixty, a room's frame (the dearest pixel on
+ * the page) affords 1.4 Mpx moving against the parked frame's 4.7, and that
+ * step is what is seen every time the head turns. Three intervals of a
+ * 120 Hz panel is 25 ms; measured in a flat on foot that is pr 1.2-1.46
+ * (2.0-2.5 Mpx) at 38 fps against pr 1.1 (1.41 Mpx) at 65-78. The owner
+ * chose the sharper picture over the smoother one. A 60 Hz screen
+ * has no flip between 16.7 and 33, so there a frame over one interval still
+ * lands on two, still reads as a miss, and nothing changes. The street keeps
+ * sixty. `?walkceil=18.5` is the old ceiling.
+ *
+ * 27 -> 45 the next day: at 27 the head still turned at pr 1.2-1.46 against
+ * the parked 2.0, and the owner came back with the same sentence ("when I
+ * turn the camera the quality breaks, when I stop it comes right"). The step
+ * itself is what is seen, so on foot there is no step: 45 ms lets the full
+ * density stand while the head turns (35-40 ms a frame measured in a flat),
+ * and the ladder is left only what it is for - a machine that cannot do
+ * even that. `?walkceil=27` is yesterday's. */
+const WALK_CEIL = + ( __q.get( 'walkceil' ) || 45 );
+/* ...and then everywhere. Owner, the same day: "blur must never happen - it
+ * happens when I fly too, and when the camera moves as I open a storey". So
+ * on a desk machine of the full tier a moving frame is the parked frame's
+ * density, whatever the camera is doing: the ceiling is 70 ms, which no
+ * flight on such a machine reaches, and the ambient occlusion keeps its full
+ * resolution in motion (`setAoScale`). The price is the frame rate and it
+ * was chosen knowingly: the street's sweep at 4.7 Mpx is about 25 ms a frame
+ * where it was 16. The ladder is left for what it was built for - a machine
+ * that cannot do even that (the low tier, a phone). `?sharp=0`: yesterday's. */
+const SHARP = __q.get( 'sharp' ) !== '0', SHARP_CEIL = + ( __q.get( 'sharpceil' ) || 70 );
+const sharpNow = () => SHARP && ! DEVICE.mobile && DEVICE.tier !== 'low';
+const frameCeil = () => DEVICE.mobile ? Math.max( dispCeil, PHONE_CEIL )
+	: sharpNow() ? Math.max( dispCeil, SHARP_CEIL )
+	: ( bwOn || ( sceneNo === 2 && lvFocusK > 0 ) ) ? Math.max( dispCeil, WALK_CEIL ) : dispCeil;
 {
 	const ring = [];
 	let last = 0, seen = - 1;
@@ -455,8 +488,15 @@ const PROBE_AFTER = 20000;              // ms before a failed step is retried
 const STALL_IV = + ( __q.get( 'stall' ) || 0 );
 const stallMs = () => STALL_IV || ( LADDER_OLD ? 200 : Math.max( 80, ( frameIv || 16.7 ) * 4 ) );
 const MISSES = 4;
+const STILL_WAKE = LADDER_OLD ? 0 : 8;   // moving frames after a still one that are its backlog, not evidence
 let prStep = STEP0, prCap = 0, probeAt = 0, probeWait = PROBE_AFTER;
 let overRun = 0, cleanRun = 0, holdFor = 0, lastDrawAt = 0, missWin = 0;
+/* what the frame cost THIS thread, rAF to the end of the render call - see `rate` */
+const CPU_GATE = __q.get( 'cpugate' ) !== '0', CPU_SHARE = 0.7;
+let cpuMs = 0, cpuSkips = 0;
+/* ...and what a fall has to buy to be kept: see `rate` */
+const FALL_CHECK = __q.get( 'fallcheck' ) !== '0', FALL_FRAMES = 16, FALL_GAIN = 0.93, FALL_DEAF = 12000;
+let fall = null, mvEma = 0, deafUntil = 0, fallBacks = 0;
 /* The display's own interval, learnt rather than assumed - about 16.7 ms
  * here, 8.3 on a 120 Hz panel - from the frames that FIT, which are the
  * ones pinned to it. The descent does NOT use it (see the dead end there);
@@ -524,6 +564,7 @@ function endWarm() {
 function ladderReset() {
 	prCap = 0; probeAt = 0; probeWait = PROBE_AFTER; hadVerdict = false;
 	overRun = 0; cleanRun = 0; missWin = 0; holdFor = 0; lastDrawAt = 0;
+	fall = null; mvEma = 0; deafUntil = 0;
 }
 
 /* ------------------------------------------------------- the still frame
@@ -635,6 +676,30 @@ const stillScale = () => {
 	return Math.max( 1, Math.min( cap, Math.sqrt( budget / Math.max( 0.01, px ) ), side, hard ) );
 };
 
+/* ------------------------------------------- one parked frame at a time
+ * A parked frame is the full density - 40 to 60 ms of GPU in a room - and
+ * the loop was handing them over at the display's pace, three or four deep
+ * in the queue, for the twenty frames the temporal AA resolves over. So the
+ * first move after any pause of half a second waited for all of them:
+ * measured on foot, four frames of 56 to 67 ms before the head answered,
+ * every time a visitor stopped to look and then looked on. That is what
+ * "sometimes lag" was.
+ *
+ * So the next parked frame is not sent until the GPU has finished the last.
+ * They take exactly as long to resolve - the GPU was the limit either way -
+ * but there is never more than one in the way of a move. A moving frame
+ * does not wait: it goes at once and has one frame ahead of it at most.
+ * ?stillgate=0 for the A/B. */
+const STILL_GATE = ADAPT && __q.get( 'stillgate' ) !== '0';
+let stillBusy = false;
+function stillSent() {
+	if ( ! STILL_GATE || ! stillNow() || stillFrames < STILL_DWELL ) return;
+	const q = renderer.backend && renderer.backend.device && renderer.backend.device.queue;
+	if ( ! q || ! q.onSubmittedWorkDone ) return;
+	stillBusy = true;
+	q.onSubmittedWorkDone().then( () => { stillBusy = false; }, () => { stillBusy = false; } );
+}
+
 /* The opening frames are not a parked shot. Nothing has moved yet, so
  * `moveFrames` is zero and the page would hand the full density - and on
  * the sales page the still frame's supersampling - to a hero nobody has
@@ -722,6 +787,8 @@ const TRY_MS = + ( __q.get( 'tryms' ) || 3000 );
 const TRY_FAST = + ( __q.get( 'tryfast' ) || 700 );
 const WARM_RUNG = ! LADDER_OLD && __q.get( 'warmrung' ) === '1';
 let nextTry = 0;
+const ROSE_MS = 2500;                   // how long after a climb a miss is the climb's fault
+let roseAt = - 1e9;
 
 /* one drawn frame's worth of evidence */
 function rate() {
@@ -747,6 +814,14 @@ function rate() {
 			if ( inFlat() ) msPerMpxFlat = msPerMpxFlat ? msPerMpxFlat * 0.8 + m * 0.2 : m;
 			else msPerMpx = msPerMpx ? msPerMpx * 0.8 + m * 0.2 : m;
 		}
+		/* ...and the frames that FOLLOW a still one are not evidence either.
+		 * A still frame is the full density, 40 to 60 ms of GPU in a room,
+		 * and the first moving frames queue up behind it: they come back
+		 * late whatever they cost. On foot, where a visitor stops and
+		 * starts all the time, those were a verdict at the start of every
+		 * move - the walk that held 1.2 before a pause came back from it
+		 * on the floor. */
+		holdFor = Math.max( holdFor, STILL_WAKE );
 		overRun = cleanRun = 0; return;
 	}
 	if ( ! msPerMpx && mpx > 0.05 ) msPerMpx = dt / mpx;   // something to start from
@@ -763,6 +838,40 @@ function rate() {
 	 * at a density that missed half of its frames and never moved. Half the
 	 * window missing is a miss. */
 	const CEIL = frameCeil();
+	/* ...and a miss the MAIN THREAD made is not evidence about density
+	 * either. Owner, 2026-12-15, on foot: "when I turn the camera it starts
+	 * to stutter and then drops the quality". Measured in their Chrome: a
+	 * flat on foot is ~800 draw calls and 13 to 20 ms of this thread a
+	 * frame, so the frame misses whatever the density is - and the ladder,
+	 * which can only take pixels away, took them all: a ninth of the
+	 * screen's pixels within a minute, the weak device's rungs unlocked on
+	 * an M4, and the same frame time at the end of it. A frame whose
+	 * interval is mostly this thread's own work would have been late at any
+	 * density, so it neither counts as a miss nor as a clean frame.
+	 * ?cpugate=0 for the A/B. */
+	if ( CPU_GATE && dt > CEIL && cpuMs > dt * CPU_SHARE ) { cpuSkips ++; return; }
+	/* ...and the same thing asked of the DESCENT itself, which catches
+	 * whatever the clock above cannot name (a queue behind the GPU process,
+	 * a map being redrawn, the display's own flips): a rung given up is
+	 * supposed to buy time. The frames after a fall are averaged, and if
+	 * they are no shorter than the ones that caused it the pixels were not
+	 * the cost - the rung is given back, with the cap and the probe clock as
+	 * they stood, and for FALL_DEAF ms a late frame is not evidence. A fall
+	 * that does buy time is kept exactly as before. ?fallcheck=0 for the A/B. */
+	if ( fall ) {
+		fall.sum += dt;
+		if ( ++ fall.n < FALL_FRAMES ) return;
+		if ( fall.sum / fall.n > fall.dt * FALL_GAIN ) {
+			prStep = fall.from; prCap = fall.cap; probeWait = fall.wait; probeAt = fall.at;
+			deafUntil = now + FALL_DEAF; fallBacks ++;
+			overRun = cleanRun = 0; missWin = 0; holdFor = 12;
+			invalidate( 2 );
+		}
+		fall = null;
+		return;
+	}
+	if ( dt > CEIL && now < deafUntil ) return;
+	mvEma = mvEma ? mvEma * 0.8 + dt * 0.2 : dt;
 	missWin = ( missWin << 1 | ( dt > CEIL ? 1 : 0 ) ) & 0xfff;
 	let missed = 0;
 	for ( let w = missWin; w; w >>= 1 ) missed += w & 1;
@@ -818,6 +927,17 @@ function rate() {
 			 * the ladder still FALLS while warming - those misses are real
 			 * and a visitor sees them - but it does not conclude anything,
 			 * and `endWarm` gives it a clean slate to climb from. */
+			/* ...and on foot, a rung that fails just after the ladder
+			 * climbed onto it is a failed TRY, and the answer to a failed
+			 * try is the rung it was made from - which held, or the try
+			 * would not have been made. The aim above knows nothing of
+			 * that: one 33 ms frame on the new rung reads as a frame at
+			 * 1.8x budget and it dropped the walk three rungs, to the
+			 * floor, and capped it there for forty seconds - a room that
+			 * holds 1.7 Mpx walked at 1.18. (The hero keeps the long drop:
+			 * its overshoot is its margin, see the dead end above.) */
+			if ( bwOn && now - roseAt < ROSE_MS ) aim = prStep + 1;
+			if ( FALL_CHECK && ! warming && mvEma ) fall = { from: prStep, cap: prCap, wait: probeWait, at: probeAt, dt: mvEma, sum: 0, n: 0 };
 			if ( ! warming ) {
 				prCap = aim;                     // this density does not fit here
 				hadVerdict = true;               // ...so stop hunting, start probing
@@ -827,7 +947,9 @@ function rate() {
 			prStep = aim; overRun = 0; missWin = 0; holdFor = 24;
 		}
 		// on the floor and still missing: this device needs the rungs under it
-		else if ( prStep === STEPS.length - 1 && ! warming && ! DEVICE.rungs && ++ floorMiss >= FLOOR_MISSES ) deviceRungs( 'measured' );
+		// (not on foot: a walk's frame is this thread's draw calls, and a device
+		// is not weak because a flat has eight hundred of them)
+		else if ( prStep === STEPS.length - 1 && ! warming && ! bwOn && ! DEVICE.rungs && ++ floorMiss >= FLOOR_MISSES ) deviceRungs( 'measured' );
 	} else {
 		if ( floorMiss > 0 ) floorMiss --;
 		overRun = 0;
@@ -841,7 +963,7 @@ function rate() {
 		 * recent window be nearly clean. */
 		cleanRun ++;
 		if ( now > nextTry && missed <= 2 && cleanRun >= 20 && prStep > 0 && mayRise ) {
-			prStep --; cleanRun = 0; holdFor = 12;
+			prStep --; cleanRun = 0; holdFor = 12; roseAt = now;
 			nextTry = now + ( hadVerdict || LADDER_OLD ? TRY_MS : TRY_FAST );
 			if ( prStep < prCap ) prCap = prStep;
 			invalidate( 2 );
@@ -1078,6 +1200,7 @@ async function init() {
 	sun.shadow.autoUpdate = false;
 	sun.shadow.needsUpdate = true;
 	scene.add( sun );
+	roomShadowFit();
 	hemi = new THREE.HemisphereLight( 0x9ab4d8, 0x56503f, 0.22 );
 	scene.add( hemi );
 
@@ -4764,6 +4887,7 @@ const bwOut = new Map();           // node -> level: leaves the engine has open
 let bwSaid = '', bwMapEl = null, bwMapLv = null, bwMapCache = new Map();
 let bwStreetLeaves = null;         // the street's stand-in leaves (scene_meta)
 let bwShadowFar = 0, bwSig = '';
+let bwLadder = false;              // the density ladder has been started over for this walk
 let bwEnded = 0;                   // performance.now() when the last walk ended
 const bwAhead = new Set();         // car+storey whose neighbours have been asked for
 /* RIDE_AHEAD: the storeys either side are asked for where the car STANDS,
@@ -5003,6 +5127,13 @@ function bwStep( dt, f, r, fast, keys ) {
 	 * too, so it does not walk on unseen and arrive a jump later. Past
 	 * BW_HOLD_CUE the HUD says it is waiting (`bwTell`). */
 	if ( compiling ) { bwTell(); return true; }
+	/* The density ladder starts over on the body's first step. What it
+	 * concluded on the way here - the flight in, the storey's compile, its
+	 * first draws - is a verdict on those frames and not on a room, and it
+	 * was holding the walk to it: the flight's misses pinned `prCap` to the
+	 * floor and locked the climb out for forty seconds, so a walk that fits
+	 * a rung or two higher up spent its first minute on the bottom one. */
+	if ( ! bwLadder ) { bwLadder = true; ladderReset(); nextTry = 0; }
 	const k = ( c ) => keys && keys.has( c ) ? 1 : 0;
 	const padTurn = Math.hypot( bwPad.tx, bwPad.ty );
 	if ( padTurn > BW_PAD_DEAD ) {
@@ -5338,9 +5469,10 @@ function bwApply( s, place = true ) {
 	for ( const P of lvParts.values() ) {
 		if ( P.name === 'cores' || P.state !== 'in' || P.warming ) continue;   // warming: see `lvWarmWalk`
 		const on = show.has( P.name );
-		if ( P.group.visible !== on ) { lvShow( P.name, on ); changed = true; }
+		// a storey or its furniture coming in is a first draw, not a verdict on the density
+		if ( P.group.visible !== on ) { lvShow( P.name, on ); changed = true; if ( on ) holdFor = Math.max( holdFor, 24 ); }
 		if ( P.cap && P.cap.visible ) P.cap.visible = false;
-		if ( on && P.furn && P.furnAll !== 1 ) { P.furn.walk( true ); P.furnAll = 1; changed = true; }
+		if ( on && P.furn && P.furnAll !== 1 ) { P.furn.walk( true ); P.furnAll = 1; changed = true; holdFor = Math.max( holdFor, 24 ); }
 	}
 	const C = lvParts.get( 'cores' );
 	if ( C && C.group && ! C.group.visible && C.state === 'in' ) { C.group.visible = true; changed = true; }
@@ -5402,12 +5534,55 @@ function bwApply( s, place = true ) {
 	let sig = '';
 	for ( const d of s.doors ) sig += d.node + ( d.angle * 4 | 0 ) + ';';
 	for ( const l of s.lifts ) sig += ( l.z * 100 | 0 ) + ':' + ( l.doorOpen * 50 | 0 ) + ';';
-	if ( sig !== bwSig ) { bwSig = sig; shadowDirty(); }
-	if ( changed ) { shadowDirty(); invalidate( 2 ); }
+	if ( sig !== bwSig ) { bwSig = sig; changed = true; }
+	/* ...and while one is moving, one frame in BW_MOVE_SHADOW, as the cut
+	 * does it (`animateSlice`): a leaf swings for half a second and the map
+	 * was drawn on every frame of it - 132 times in 133 frames walking
+	 * through a flat's doors, 406 in 406 turning the head beside one. The frame it comes to rest on always is. */
+	if ( changed ) { if ( bwMoveTick ++ % BW_MOVE_SHADOW === 0 ) shadowDirty(); bwMoveLate = true; invalidate( 2 ); }
+	else if ( bwMoveLate ) { bwMoveLate = false; bwMoveTick = 0; shadowDirty(); invalidate( 2 ); }
+	if ( bwOrderTick ++ % 12 === 0 ) bwDrawOrder( true );
 	// the sun, fitted to where the body is, and the light of where it stands
 	bwShadow( s.flat || s.office ? BW_SHADOW_FLAT : BW_SHADOW_COMMON );
 	bwLightAim( s );
 	if ( place ) bwPlace( s );
+}
+
+/* ------------------------------------------------- what is drawn first
+ * three sorts what is opaque front to back, so the near wall is drawn
+ * first and everything behind it fails the depth test before it is shaded.
+ * It sorts by each mesh's ORIGIN, though, and every mesh on this page is a
+ * weld with its origin where the model's is: they all tie, and the tie
+ * falls to the order they were made in - the street first. So on foot the
+ * whole city was shaded, facade by facade, and then painted over by the
+ * room the visitor is standing in; and again in the pre-pass.
+ *
+ * Telling the renderer what a sort could not know - the storey the body is
+ * on is in front of everything, the rest of the interior next, the street
+ * last - is the same picture to the bit, an opaque frame not depending on
+ * its order: standing in a flat at 4.7 Mpx the frame went 41 ms to 29, and
+ * at the walk's own densities by a fifth to a quarter (the scratch rig
+ * `walkcost4`, three interleaved rounds). In a corridor or on a stair it
+ * is the cores that are nearest. Only what is opaque: the glass keeps its
+ * back-to-front order. Levels and furniture arrive while the body walks,
+ * so this is said again every few steps. ?bworder=0 for the A/B. */
+const BW_ORDER = __q.get( 'bworder' ) !== '0';
+let bwOrderTick = 0;
+const BW_MOVE_SHADOW = Math.max( 1, + ( __q.get( 'bwmoveshadow' ) || 6 ) );
+let bwMoveTick = 0, bwMoveLate = false;
+function bwDrawOrder( on ) {
+	if ( ! BW_ORDER ) return;
+	const s = bwS, room = !! ( s && ( s.flat || s.office ) );
+	for ( const P of lvParts.values() ) {
+		if ( ! P.group ) continue;
+		const own = P.name === 'cores' ? ! room : !! s && P.name === s.level;
+		const ord = ! on ? 0 : own ? - 2 : - 1;
+		P.group.traverse( ( o ) => {
+			if ( ! o.isMesh || o.renderOrder > 0 || o.renderOrder === ord ) return;
+			const m = Array.isArray( o.material ) ? o.material[ 0 ] : o.material;
+			if ( m && ! m.transparent ) o.renderOrder = ord;
+		} );
+	}
 }
 
 function bwShadow( far ) {
@@ -5532,6 +5707,10 @@ function bwExit( to = null ) {
 	roomShadowOn = false;
 	if ( sun && sun.shadow.camera ) sun.shadow.camera.far = SHADOW_FAR;
 	bwShadowFar = 0;
+	bwDrawOrder( false );
+	bwOrderTick = 0;
+	// ...and what a room taught the ladder says nothing about the street
+	if ( bwLadder ) { bwLadder = false; ladderReset(); nextTry = 0; }
 	// every leaf and car back where the welds have them
 	for ( const P of lvParts.values() ) if ( P.movers ) {
 		for ( const n of [ ...P.movers.out.keys() ] ) if ( P.name !== 'cores' || ! LVL.LIFT_CAR.test( n ) ) P.movers.set( n, null );
@@ -6316,7 +6495,7 @@ function buildPipeline() {
 	window.__density = () => ( { basePR: + basePR.toFixed( 3 ), pr: + renderer.getPixelRatio().toFixed( 3 ),
 		step: prStep, adaptive: ADAPT, still: stillNow(), ss: + stillScale().toFixed( 3 ),
 		msPerMpx: + msPerMpx.toFixed( 2 ), msPerMpxFlat: + msPerMpxFlat.toFixed( 2 ),
-		inFlat: inFlat(), cityHidden, cap: prCap,
+		inFlat: inFlat(), cityHidden, cap: prCap, cpuMs: + cpuMs.toFixed( 1 ), cpuSkips, fallBacks, deaf: performance.now() < deafUntil,
 		mpx: + ( innerWidth * innerHeight * renderer.getPixelRatio() ** 2 / 1e6 ).toFixed( 2 ) } );
 	/* where the floor view has been slid to, for the drag rigs */
 	/* What the open flat's fit actually did: the stand-off it landed on and
@@ -6703,11 +6882,19 @@ function updateTweens() {
 }
 
 /* the cut: the plane sweeps from where it is to `to` */
+/* The sun's map follows the cut, but not on every frame of it: the map is
+ * the whole city drawn again, a cost the density ladder cannot shed, and it
+ * was most of every frame of the flight onto a storey. One step in
+ * SLICE_SHADOW redraws it, and the last one always. `?sliceshadow=1` is
+ * every frame, as before. */
+let SLICE_SHADOW = Math.max( 1, + ( __q.get( 'sliceshadow' ) || 6 ) );
+window.__sliceShadow = ( n ) => ( SLICE_SHADOW = Math.max( 1, n | 0 ) );   // for the rigs: A/B in one page
 function animateSlice( plane, to, dur, delay, done ) {
 	const from = plane.constant;
+	let n = 0;
 	tween( dur, delay, ( t ) => {
 		plane.constant = from + ( to - from ) * easeInOut( t );
-		shadowDirty();
+		if ( t >= 1 || n ++ % SLICE_SHADOW === 0 ) shadowDirty();
 	}, done );
 }
 
@@ -7229,6 +7416,12 @@ const RAIL_PIN_X = + ( __q.get( 'pinx' ) ?? 0.55 );
 /* ...and it stays there the whole sweep: the corner must never pass under
  * the headline (owner, 2026-11-26). `?pinxend=` lets it drift. */
 const RAIL_PIN_X_END = + ( __q.get( 'pinxend' ) ?? RAIL_PIN_X );
+/* A phone held upright has no column of type beside the building - the
+ * headline lies under it - so there the front runs edge to edge: the corner
+ * stands at the left of the glass and `railFit` brings the far end to the
+ * right of it (owner, 2026-12-16: "in mobile zoom our hero building, and
+ * center it - justify, I mean"). `?pinxtall=0.55` puts it back. */
+const RAIL_PIN_X_TALL = + ( __q.get( 'pinxtall' ) ?? ( __q.get( 'pinx' ) ?? 0.05 ) );
 let railPinX = RAIL_PIN_X;
 const RAIL_PAUSE = 1200;     // ms held still at each end - and at full size
 const RAIL_IDLE = 9000;      // ms after a drag before it picks up again
@@ -7456,7 +7649,8 @@ function railOrbit() {
 
 function railPose( t ) {
 	const tt = Math.min( 1, Math.max( 0, t ) ), e = smoother( tt ), u = 1 - e;
-	railPinX = RAIL_FRONT ? RAIL_PIN_X + ( RAIL_PIN_X_END - RAIL_PIN_X ) * e : RAIL_PIN_X;
+	railPinX = frameAspect() < 0.7 ? RAIL_PIN_X_TALL   // a phone upright; a tablet upright (0.75) keeps the desk's shot
+		: RAIL_FRONT ? RAIL_PIN_X + ( RAIL_PIN_X_END - RAIL_PIN_X ) * e : RAIL_PIN_X;
 	const orb = railOrbit();
 	const hc = heroCand();
 	if ( hc && orb ) {
@@ -8866,13 +9060,9 @@ function roomShellStep() {
  *   visitor then stood and turned in.
  *
  * In a room the far plane is the length of a flat instead, which puts the
- * split at about 7 m and a texel at 2 mm in the near cascade and 6 mm in
- * the far one, and the map follows the camera: it is redrawn on the frames
- * the view moves and on no others (`frame` asks, off `viewMoved`), so a
- * visitor standing still pays nothing for it. What it draws while they
- * turn is the flat alone - the street is not in the scene under a ceiling,
- * see `cityInside`. ?roomshadow=0 keeps the street's map, =<metres> sets
- * the reach. */
+ * split at about 7 m and a texel at a few millimetres, and the map follows
+ * the visitor - how, and how often it is drawn again, is `roomShadowFit`
+ * below. ?roomshadow=0 keeps the street's map, =<metres> sets the reach. */
 const SHADOW_FAR = 420;
 const ROOM_SHADOW = + ( __q.get( 'roomshadow' ) ?? 24 );
 let roomShadowOn = false;
@@ -8883,6 +9073,83 @@ function roomShadow( inside ) {
 	sun.shadow.camera.far = want ? ROOM_SHADOW : SHADOW_FAR;
 	shadowDirty();
 }
+
+/* ...and that redraw was the walk's lag AND its blur. Measured in a flat
+ * (1512x780 @2, the scratch rig `walkcost3`): the map is two 4096 cascades
+ * with the flat, the cores and the whole street cast into each, and
+ * drawing it again was 5 to 7 ms of GPU and 5 ms of this thread on EVERY
+ * frame the head turned - a cost no density can touch. So the ladder, which
+ * only knows how to take pixels away, took them all: a walk ran at a
+ * quarter of the still frame's pixels, then unlocked the weak device's
+ * rungs and went to a ninth, and still missed.
+ *
+ * The map only had to follow the head because of HOW it is fitted: three
+ * boxes each cascade round its slice of the view FRUSTUM, so the box points
+ * where the camera does. Fitted round the EYE instead - a sphere that holds
+ * the slice whichever way the head is turned, the reach of its far corners
+ * plus a margin to walk in - it is good for every direction, and it is
+ * drawn again only when the body has used the margin up, about once a
+ * second on foot and never for a turn. The centre snaps to the texel grid
+ * and the radius is fixed, so a redraw moves no shadow edge.
+ *
+ * The price is the texel: the sphere is a third wider than the slice it
+ * replaces (12.7 m against 9.5 for a flat's near cascade, so 6 mm a texel
+ * against 4.7). Parked frames of the old fit and the new, same stations,
+ * differ by 0.04 to 0.22 / 255 - what two captures of one build differ by.
+ * ?roomshadowpad=0 is the old fit, redrawn every moving frame. */
+const ROOM_SHADOW_PAD = + ( __q.get( 'roomshadowpad' ) ?? 1.5 );
+const roomFit = { on: false, p: new THREE.Vector3(), fov: 0, aspect: 0, r: [ 0, 0 ], draws: 0 };
+const _rfQ = new THREE.Quaternion(), _rfE = new THREE.Vector3(), _rfC = new THREE.Vector3();
+function roomShadowFit() {
+	const sh = sun.shadow, stock = sh.updateMatrices;
+	if ( ! sh._cameras || ! sh._cascadeData || ! sh._updateMatrix ) return;     // not the cascaded shadow this was written for
+	sh.updateMatrices = function ( light, view ) {
+		stock.call( this, light, view );         // the splits, the fades and the light's frame are its own
+		roomFit.on = false;
+		roomFit.draws ++;
+		if ( ! roomShadowOn || ROOM_SHADOW_PAD <= 0 || ! view || ! view.isPerspectiveCamera ) return;
+		// how much further than its depth a slice's corner is from the eye
+		let k = 1;
+		for ( const [ x, y ] of [ [ 1, 1 ], [ 1, - 1 ], [ - 1, 1 ], [ - 1, - 1 ] ] ) {
+			_rfC.set( x, y, 0.5 ).applyMatrix4( view.projectionMatrixInverse );
+			k = Math.max( k, _rfC.length() / Math.abs( _rfC.z ) );
+		}
+		view.getWorldPosition( roomFit.p );
+		const reach = this.camera.far;
+		for ( let i = 0; i < this._cameras.length; i ++ ) {
+			const cam = this._cameras[ i ], vp = this._viewports[ i ];
+			const res = Math.min( this.mapSize.x * vp.z, this.mapSize.y * vp.w );
+			let R = this._cascadeData[ i ].y * k + ROOM_SHADOW_PAD;
+			R /= 1 - 1 / res;
+			const texel = 2 * R / res;
+			// the eye, in the light's frame: +z is towards the sun
+			_rfQ.copy( cam.quaternion ).invert();
+			_rfE.copy( roomFit.p ).applyQuaternion( _rfQ );
+			const top = _rfE.z + R + reach * 0.5, low = _rfE.z - R;
+			_rfE.x = Math.round( _rfE.x / texel ) * texel;
+			_rfE.y = Math.round( _rfE.y / texel ) * texel;
+			_rfE.z = top + cam.near;
+			cam.position.copy( _rfE.applyQuaternion( cam.quaternion ) );
+			cam.left = - R; cam.right = R; cam.top = R; cam.bottom = - R;
+			cam.far = top - low + 2 * cam.near;
+			cam.updateProjectionMatrix();
+			cam.updateMatrixWorld();
+			this._updateMatrix( cam, this._matrices[ i ], this._frustums[ i ], vp );
+			roomFit.r[ i ] = R;
+		}
+		roomFit.fov = view.fov; roomFit.aspect = view.aspect;
+		roomFit.on = true;
+	};
+}
+/* Has the view left what the map was fitted to? Asked on the frames the
+ * view moves; a turn of the head never has. */
+function roomShadowStale() {
+	if ( ! roomFit.on ) return true;
+	return roomFit.p.distanceTo( camera.position ) > ROOM_SHADOW_PAD * 0.9
+		|| camera.fov > roomFit.fov + 0.01 || Math.abs( camera.aspect - roomFit.aspect ) > 1e-3;
+}
+window.__roomFit = () => ( { on: roomFit.on, pad: ROOM_SHADOW_PAD, r: roomFit.r.slice(), far: sun && sun.shadow.camera.far, draws: roomFit.draws,
+	moved: + roomFit.p.distanceTo( camera.position ).toFixed( 2 ) } );
 
 /* ------------------------------------------ the city, from inside a room
  * A camera standing under its own ceiling cannot see the street, and
@@ -10925,6 +11192,7 @@ function openShow( keep ) {
 }
 
 function frame() {
+	const frameAt = performance.now();
 	const dt = Math.min( clock.getDelta(), 0.05 );
 	if ( openHold ) openStep();
 	if ( scrollHoldUntil && ! bwOn ) {
@@ -10963,7 +11231,7 @@ function frame() {
 	// ...and so do the room dots on the open flat
 	if ( shifted || busy ) { roomDotTell(); roomShellStep(); }
 	// under a ceiling the sun's cascades are fitted to this view: see `roomShadow`
-	if ( shifted && roomShadowOn ) shadowDirty();
+	if ( shifted && roomShadowOn && roomShadowStale() ) shadowDirty();
 	/* Everything that MOVES the picture says so here, not just the camera.
 	 *
 	 * The two hovers - the storey parting in the street, the flat
@@ -10992,8 +11260,11 @@ function frame() {
 	}
 	compileSince = 0;
 	if ( owed <= 0 ) { fpsEl.textContent = 'idle'; acc = frames = 0; return; }
+	if ( stillBusy && stillNow() ) return;       // the last parked frame is still on the GPU
 	owed --;
 	pipeline.render();
+	cpuMs = performance.now() - frameAt;
+	stillSent();
 	if ( ADAPT ) rate();
 	__perf.rendered = ( __perf.rendered || 0 ) + 1;
 	if ( openHold && openRipe() ) openShow( true );

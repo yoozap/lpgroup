@@ -663,7 +663,10 @@ OUTDOOR = {'int_wood_walnut': 'int_wood_oak', 'int_coffee_top': 'int_wood_oak',
            'int_mint': 'stone_classical', 'int_ceramic': 'stone_classical',
            'int_marble': 'stone_classical', 'int_stone_dark': 'metal_dark',
            'int_pot': 'frame_bronze', 'int_white_gloss': 'frame_light',
-           'int_brass': 'pole_metal', 'int_black': 'metal_dark'}
+           'int_brass': 'pole_metal', 'int_black': 'metal_dark',
+           # the living kit's lamps and lit strips (added with the furnishing): no
+           # street material glows, and a terrace sofa carries none of them lit
+           'int_lamp_shade': 'canopy_fabric'}
 LEAFY = ('foliage', 'foliage_b', 'bark')
 
 

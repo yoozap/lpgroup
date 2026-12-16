@@ -165,7 +165,10 @@ let LIVE = false;                          // prices and statuses are the sales 
 
 function fill() {
 	if ( new URLSearchParams( location.search ).has( 'ph' ) ) document.body.classList.add( 'ph' );
-	for ( const n of $$( '[data-v]' ) ) {
+	/* (not the picker's chips: `data-v` on one of those is the value it
+	 * filters by, and the one called `available` was written over with the
+	 * count of that name - a filter that read "45") */
+	for ( const n of $$( '[data-v]:not(.chip)' ) ) {
 		const raw = FACTS[ n.dataset.v ];
 		if ( raw === undefined ) continue;
 		const v = val( raw );
@@ -181,23 +184,68 @@ function fill() {
 
 /* ---------------------------------------------------------------- header */
 function header() {
-	const head = $( '#head' ), hero = $( '#hero' );
+	const head = $( '#head' ), hero = $( '#hero' ), foot = $( '#foot' );
+	/* The bar is solid under an open menu wherever the page is: at the top of
+	 * the page the cream panel otherwise hung under a clear bar with a white
+	 * logo on it, a slab let go of by the thing it dropped out of. */
 	const onScroll = () => {
-		head.classList.toggle( 'solid', scrollY > 24 );
+		head.classList.toggle( 'solid', scrollY > 24 || document.body.classList.contains( 'menu' ) );
 		head.classList.toggle( 'onhero', scrollY < hero.offsetHeight - 120 );
+		// either navy end of the page in the window: the root is navy behind it (site.css)
+		document.documentElement.classList.toggle( 'ends',
+			scrollY < hero.offsetHeight || scrollY + innerHeight > foot.offsetTop );
 	};
 	addEventListener( 'scroll', onScroll, { passive: true } );
 	onScroll();
 
-	const burger = $( '.burger' );
-	burger.addEventListener( 'click', () => {
-		const open = document.body.classList.toggle( 'menu' );
+	/* The menu of the narrow layout. Open, the page under it is held still
+	 * (`html.menulock`, site.css) and it shuts on a link, on the burger, on
+	 * Escape, on a tap anywhere off the bar and the panel - and by itself
+	 * if the window grows wide enough to have no burger to shut it with. */
+	const burger = $( '.burger' ), nav = $( '#nav' );
+	const menu = ( open ) => {
+		document.body.classList.toggle( 'menu', open );
+		document.documentElement.classList.toggle( 'menulock', open );
 		burger.setAttribute( 'aria-expanded', String( open ) );
-	} );
-	$$( '#nav a' ).forEach( a => a.addEventListener( 'click', () => {
-		document.body.classList.remove( 'menu' );
-		burger.setAttribute( 'aria-expanded', 'false' );
-	} ) );
+		onScroll();
+	};
+	const isOpen = () => document.body.classList.contains( 'menu' );
+	burger.addEventListener( 'click', () => menu( ! isOpen() ) );
+	nav.addEventListener( 'click', ( e ) => { if ( e.target.closest( 'a' ) ) menu( false ); } );
+	/* ...on the CLICK, taken before the page hears it: shut on the touch's
+	 * first contact, the tap that put the menu away went on to press
+	 * whatever lay under the finger - and under the foot of the panel that
+	 * is a street door, which walks the visitor into the building. */
+	addEventListener( 'click', ( e ) => {
+		if ( ! isOpen() || e.target.closest( '#head' ) ) return;
+		e.preventDefault(); e.stopPropagation();
+		menu( false );
+	}, true );
+	addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' && isOpen() ) menu( false ); } );
+	const burgered = matchMedia( '(max-width:1040px)' );
+	burgered.addEventListener( 'change', () => { if ( ! burgered.matches && isOpen() ) menu( false ); } );
+
+	/* The booking button has no room in the bar once the burger is in it, and
+	 * on a phone neither has the number - the two things a buyer on a phone
+	 * most wants to tap. They are not written twice: the same two nodes are
+	 * moved to the foot of the menu while the window is that narrow and put
+	 * back where they stood when it is not (the widths are site.css's, where
+	 * each is hidden in the bar). Above 1040 px nothing is moved at all. */
+	const park = ( node, mq, home, moved ) => {
+		const put = () => {
+			if ( mq.matches ) nav.append( node );
+			else if ( node.nextElementSibling !== home ) home.before( node );
+			if ( moved ) moved( mq.matches );
+		};
+		mq.addEventListener( 'change', put );
+		put();
+	};
+	park( $( '#head .tel' ), matchMedia( '(max-width:620px)' ), $( '#lang' ) );
+	/* ...and in the menu the button goes to the FORM: stacked to one column,
+	 * the section opens on its heading and its list, and the form the button
+	 * promises is a whole window further down. */
+	const cta = $( '#head .cta' );
+	park( cta, burgered, burger, ( inMenu ) => cta.setAttribute( 'href', inMenu ? '#leadform' : '#contacts' ) );
 }
 
 /* ------------------------------------------------------- availability
@@ -219,6 +267,7 @@ function header() {
  * it was read in. Every asset is asked for relative to the document, so
  * the server answers the site's files under `/ka/` and `/en/` as well. */
 let availOn = false, heroSeen = true;
+const RAIL_PLANS = [];
 const ROOT = location.pathname.replace( /(?:(?:ka|en)(?:\/flats)?|flats|index\.html)$/, '' );
 const atFlats = () => /\/flats$/.test( location.pathname );
 const routeOf = ( flats = atFlats() ) => ROOT + lang() + ( flats ? '/flats' : '' );
@@ -227,8 +276,8 @@ const routed = () => ! /index\.html$/.test( location.pathname );
 function sceneLive() {
 	const on = heroSeen && ! availOn;
 	$( '#stage' ).classList.toggle( 'away', ! on );
-	// past the hero the page owns the keyboard and the canvas is
-	// not even composited; coming back, it is owed a frame
+	// past the hero the page owns the keyboard and the scene draws
+	// nothing; coming back, it is owed a frame
 	if ( window.LP ) {
 		window.LP.active = on;
 		if ( on ) window.LP.invalidate( 24 );
@@ -258,9 +307,10 @@ function showFlats( on = true, route = true ) {
 
 /* ------------------------------------------------------------- the scene
  * The hero is the only stretch of page the canvas shows through. Past it
- * the canvas is hidden outright rather than left to composite behind
- * opaque sections, and the scene - which only draws when something
- * changes it - is asked for a frame on the way back. */
+ * the scene is stood down (`away` - a switch and no longer a style: hiding
+ * the canvas with it left the hero on flat navy for the frame it took this
+ * observer to answer a quick way back up), and the scene - which only draws
+ * when something changes it - is asked for a frame on the way back. */
 function heroScene() {
 	const stage = $( '#stage' ), hero = $( '#hero' );
 	if ( 'IntersectionObserver' in window ) {
@@ -379,6 +429,15 @@ function heroScene() {
 	addEventListener( 'lp:ready', () => {
 		$( '#hero' ).classList.add( 'live' );
 		sceneLive();
+		/* The rail's plan drawings, fetched and decoded before the first floor
+		 * view asks for them (and kept: the rail is rebuilt at every step and
+		 * its cards came up a frame ahead of their pictures). */
+		if ( ! RAIL_PLANS.length ) for ( const ty of TYPES ) {
+			const im = new Image();
+			im.src = val( ty.plan );
+			if ( im.decode ) im.decode().catch( () => {} );
+			RAIL_PLANS.push( im );
+		}
 		// the open flat's card can offer the 3D now that there is a scene to ask
 		if ( openN ) openFlatCard( flatByN( openN ) );
 	} );
@@ -479,6 +538,38 @@ function heroScene() {
 	 * shows the scene's area rather than the show flat's. */
 	const entBox = $( '#planents' );
 	const ents = [];
+	/* Below the desk the plate is 330 px across and its flats 24 px apart,
+	 * and a badge is wider than that as soon as its number has three figures
+	 * or an "-a" on it: 110-a lay on 110, 152-a under 152. The scene says
+	 * where each flat's middle is; here the badges ON ONE LINE are slid along
+	 * it until they stand side by side - into the stair cores, which carry no
+	 * badge - and never more than `REACH` px from the flat they name. Pushed
+	 * by exactly as much as they overlap, so nothing jumps as the plan moves.
+	 * The desk's layout is not touched: this runs under 1100 px only. */
+	const tightMq = matchMedia( '(max-width:1099px)' );
+	const REACH = 15;
+	const spread = ( its ) => {
+		const lo = 16, hi = innerWidth - 16;
+		for ( const a of its ) a.x0 = a.x;
+		for ( let pass = 0; pass < 8; pass ++ ) {
+			let moved = false;
+			for ( let i = 0; i < its.length; i ++ ) for ( let j = i + 1; j < its.length; j ++ ) {
+				const a = its[ i ], b = its[ j ];
+				if ( Math.abs( a.y - b.y ) > ( a.h + b.h ) / 2 - 5 ) continue;      // not on one line
+				const need = ( a.w + b.w ) / 2 + 1 - Math.abs( a.x - b.x );
+				if ( need <= 0.25 ) continue;
+				const s = a.x0 <= b.x0 ? 1 : - 1;
+				a.x -= s * need / 2; b.x += s * need / 2;
+				moved = true;
+			}
+			for ( const a of its ) {
+				a.x = Math.max( a.x0 - REACH, Math.min( a.x0 + REACH, a.x ) );
+				// ...and not into the gutter, if the flat itself is on the glass
+				if ( a.x0 > lo && a.x0 < hi && a.w < hi - lo ) a.x = Math.max( lo + a.w / 2, Math.min( hi - a.w / 2, a.x ) );
+			}
+			if ( ! moved ) break;
+		}
+	};
 	addEventListener( 'lp:planbadge', ( e ) => {
 		const list = e.detail.badges || [];
 		const lv = !! e.detail.level;
@@ -491,6 +582,7 @@ function heroScene() {
 			badgeBox.append( b );
 			badges.push( b );
 		}
+		const tight = lv && tightMq.matches, row = [];
 		for ( let i = 0; i < badges.length; i ++ ) {
 			const p = list[ i ];
 			const b = badges[ i ];
@@ -515,8 +607,20 @@ function heroScene() {
 			/* The position is written here and the fade is CSS's, which is
 			 * why they sit on two elements: this one is rewritten on every
 			 * frame of a drag and must not be eased. */
-			b.style.transform = `translate3d(${ p.x - O.left }px, ${ p.y - O.top }px, 0) translate(-50%, -50%)`;
 			b.toggleAttribute( 'data-off', ! p.on );
+			if ( tight ) {
+				/* a badge's size is read once for each thing it says, not on
+				 * every frame of a drag */
+				const key = b.textContent + ( b.hasAttribute( 'data-sold' ) ? '|s' : '|f' );
+				if ( b._key !== key || ! b._w ) { const pb = b.firstChild; b._key = key; b._w = pb.offsetWidth; b._h = pb.offsetHeight; }
+				row.push( { b, x: p.x - O.left, y: p.y - O.top, w: b._w || 26, h: b._h || 20 } );
+				continue;
+			}
+			b.style.transform = `translate3d(${ p.x - O.left }px, ${ p.y - O.top }px, 0) translate(-50%, -50%)`;
+		}
+		if ( tight ) {
+			spread( row );
+			for ( const a of row ) a.b.style.transform = `translate3d(${ a.x }px, ${ a.y }px, 0) translate(-50%, -50%)`;
 		}
 		/* The three entrances, named at their cores: C1 is entrance 1. */
 		const el2 = e.detail.entrances || [];
@@ -557,10 +661,52 @@ function heroScene() {
 	 * The name is a plain string from the scene and goes in as text, not
 	 * as markup: the room table lives in app.js and nothing on this side
 	 * should be able to turn it into HTML. */
+	/* A TAP ON THE DRAWING IS THE DRAWING'S. The scene listens for pointer
+	 * events, which a phone's browser does not count as something to tap -
+	 * so a finger that came down on a flat a few pixels from a door chip or
+	 * a room dot was handed to that button instead (the browser snaps a touch
+	 * to the nearest thing that takes a click), and the visitor was walked in
+	 * at an entrance. With a click listener of its own the canvas's box is a
+	 * target like any other, and a touch that lands on it stays on it. The
+	 * listener does nothing; it only has to be there. */
+	const frame = $( '#frame' );
+	if ( frame ) frame.addEventListener( 'click', () => {} );
+	/* ...and the click that FOLLOWS a touch on the drawing is the drawing's
+	 * too. The scene acts on the finger's lift - opens the flat - and the page
+	 * lays the flat's card, its way back and its room dots out at once; the
+	 * browser's click for that same touch comes a moment later, at the same
+	 * point, and pressed whatever had just been put there. A click that lands
+	 * OFF the canvas, on the spot and within moments of a touch that ended ON
+	 * it, belongs to nothing the visitor saw, and goes no further. */
+	let upAt = 0, upX = 0, upY = 0;
+	if ( frame ) {
+		addEventListener( 'pointerup', ( e ) => {
+			if ( e.pointerType !== 'touch' || ! frame.contains( e.target ) ) return;
+			upAt = performance.now(); upX = e.clientX; upY = e.clientY;
+		}, true );
+		addEventListener( 'click', ( e ) => {
+			if ( ! upAt || performance.now() - upAt > 700 ) return;
+			if ( frame.contains( e.target ) || Math.hypot( e.clientX - upX, e.clientY - upY ) > 30 ) return;
+			upAt = 0;
+			e.preventDefault(); e.stopPropagation();
+		}, true );
+	}
+
 	const dotBox = $( '#roomdots' );
 	const dots = [];
+	/* A touch opens the flat on its `pointerup`, the dots are placed at once,
+	 * and the browser's `click` for that same touch arrives 70-80 ms later on
+	 * the same point - which by then may be a dot. The visitor was walked into
+	 * a room past the flat's card, its price and its Reserve. So a dot takes
+	 * no click for the first moments it is up. */
+	let dotsSince = 0;
 	addEventListener( 'lp:roomdot', ( e ) => {
 		const list = e.detail.dots || [];
+		if ( dotBox.hidden && list.length ) {
+			dotsSince = performance.now();
+			dotBox.dataset.fresh = '1';                 // site.css: no dot under a finger yet
+			setTimeout( () => { if ( performance.now() - dotsSince >= 590 ) delete dotBox.dataset.fresh; }, 600 );
+		}
 		dotBox.hidden = ! list.length;
 		while ( dots.length < list.length ) {
 			const i = dots.length;
@@ -568,6 +714,7 @@ function heroScene() {
 			b.type = 'button';
 			b.append( el( 'i' ), el( 'span' ) );
 			b.addEventListener( 'click', () => {
+				if ( performance.now() - dotsSince < 600 ) return;
 				if ( window.LP && window.LP.roomTo ) window.LP.roomTo( i );
 			} );
 			dotBox.append( b );
@@ -620,19 +767,35 @@ function heroScene() {
 		roomHint.hidden = true;
 		roomHint.classList.remove( 'gone' );
 	};
-	addEventListener( 'lp:room', ( e ) => {
-		const { room, name } = e.detail;
-		const on = room >= 0;
-		document.body.classList.toggle( 'roomview', on );
-		roomBar.hidden = ! on;
-		if ( on ) $( '#room-name' ).textContent = ( lang() === 'ka' && e.detail.ka ) ? e.detail.ka : t( name || '' );
-		if ( ! on ) return hintOff();
+	/* Neither comes up until the dive in has landed and the visitor is still
+	 * in the room view. A room is walked now: the scene hands over to the
+	 * walk as the camera arrives (1.4 s) and both are put away for its HUD -
+	 * shown at once, they came up over the flight and blinked out at the end
+	 * of it, every time. They are for the room that is NOT walked yet (its
+	 * furniture still on the way), and that one is still there after BAR_WAIT. */
+	const BAR_WAIT = 2000;
+	let barTimer = 0;
+	const barUp = () => {
+		barTimer = 0;
+		if ( document.body.classList.contains( 'walkview' ) ) return;
+		roomBar.hidden = false;
 		if ( hintSaid ) return;
 		hintSaid = true;
 		roomHint.hidden = false;
 		roomHint.classList.remove( 'gone' );
 		hintTimers.push( setTimeout( () => roomHint.classList.add( 'gone' ), 6500 ) );
 		hintTimers.push( setTimeout( hintOff, 7600 ) );
+	};
+	addEventListener( 'lp:room', ( e ) => {
+		const { room, name } = e.detail;
+		const on = room >= 0;
+		document.body.classList.toggle( 'roomview', on );
+		if ( on ) $( '#room-name' ).textContent = ( lang() === 'ka' && e.detail.ka ) ? e.detail.ka : t( name || '' );
+		if ( on ) { if ( roomBar.hidden && ! barTimer ) barTimer = setTimeout( barUp, BAR_WAIT ); return; }
+		clearTimeout( barTimer );
+		barTimer = 0;
+		roomBar.hidden = true;
+		hintOff();
 	} );
 	$( '#room-prev' ).addEventListener( 'click',
 		() => window.LP && window.LP.roomBy && window.LP.roomBy( - 1 ) );
@@ -986,7 +1149,7 @@ function fillTypeRail( floor ) {
 		const lo = Math.min( ...mine.map( f => f.areaTotal ) ), hi = Math.max( ...mine.map( f => f.areaTotal ) );
 		const area = lo !== hi ? `${ lo }–${ hi } m²` : `${ lo } m²`;
 		const card = el( 'button', 'tcard',
-			`<img alt="" loading="lazy" src="${ val( ty.plan ) }"${ isPh( ty.plan ) ? ' data-ph="1"' : '' }>`
+			`<img alt="" decoding="sync" src="${ val( ty.plan ) }"${ isPh( ty.plan ) ? ' data-ph="1"' : '' }>`
 			+ `<span><span class="n">${ t( ty.label ) }</span>`
 			+ `<span class="m">${ area } · ${ tf( '{n} on this floor', { n: mine.length } ) }</span>`
 			+ `<span class="p" data-ph="1">${ free.length
@@ -1024,7 +1187,7 @@ function fillFlatPanel( f ) {
 	rail.replaceChildren( head );
 	const panel = el( 'div', 'fpanel',
 		`<div class="fphead">
-			<img alt="" loading="lazy" src="${ val( f.plan ) }"${ isPh( f.plan ) ? ' data-ph="1"' : '' }>
+			<img alt="" decoding="sync" src="${ val( f.plan ) }"${ isPh( f.plan ) ? ' data-ph="1"' : '' }>
 			<div>
 				<span class="st st-${ f.status }" data-ph="1">${ st }</span>
 				<span class="n">${ tf( 'Flat {n}', { n: f.n } ) } · ${ t( f.label ) }</span>
@@ -1487,6 +1650,7 @@ function calculator() {
  * of broken images while the photographer is still out. */
 function gallery() {
 	const tabs = $( '#gtabs' ), grid = $( '#ggrid' );
+	if ( ! tabs || ! grid ) return;         // the page has no gallery section now
 	tabs.replaceChildren();                 // same reason as `prices`
 	const names = Object.keys( SITE.gallery );
 	const draw = ( name ) => {
@@ -1580,6 +1744,13 @@ function reveal() {
 	const still = matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
 	// the hero's entrance has played: see `.intro` in site.css
 	setTimeout( () => $$( '#hero .intro' ).forEach( n => n.classList.remove( 'intro' ) ), 1900 );
+	/* motion.js has the entrances now (they follow the scroll, both ways);
+	 * what is left here is the figures, which count up as their block's
+	 * first piece comes. Without it - an old browser - the timed reveal below. */
+	if ( document.documentElement.classList.contains( 'mo' ) ) {
+		addEventListener( 'rvin', ( e ) => $$( '.k', e.target ).forEach( countUp ) );
+		return;
+	}
 	if ( ! ( 'IntersectionObserver' in window ) || still ) {
 		$$( '.rv' ).forEach( n => n.classList.add( 'in' ) );
 		return;
@@ -1587,18 +1758,29 @@ function reveal() {
 	/* A block is in once a fifth of it is on the screen - or, for one too
 	 * tall for a fifth of it ever to fit, a third of the window's height.
 	 * Blocks that arrive in the same moment follow one another by a tenth
-	 * of a second, and the figures in one count up as it comes. */
+	 * of a second, and the figures in one count up as it comes.
+	 *
+	 * Below the desk the blocks are stacked to one column and run to a
+	 * thousand pixels and more: a third of a phone's window stood empty under
+	 * a section's intro until the block had been scrolled that far in. There
+	 * a strip of 96 px is enough - of the WINDOW, so less the 40 px the
+	 * observer's own margin keeps back - and the observer is asked at every
+	 * hundredth of the block, or one 1900 px tall was next heard of 190 px in. */
+	const small = matchMedia( '(max-width:1099px)' );
+	const MARGIN = 40;
+	const need = () => small.matches ? Math.min( innerHeight * 0.33, 96 ) - MARGIN : innerHeight * 0.33;
+	const steps = small.matches ? [ ...Array.from( { length: 21 }, ( _, i ) => i / 100 ), 0.35 ] : [ 0, 0.1, 0.2, 0.35 ];
 	const io = new IntersectionObserver( ( es ) => {
 		let k = 0;
 		for ( const e of es ) {
 			if ( ! e.isIntersecting ) continue;
-			if ( e.intersectionRatio < 0.2 && e.intersectionRect.height < innerHeight * 0.33 ) continue;
+			if ( e.intersectionRatio < 0.2 && e.intersectionRect.height < need() ) continue;
 			e.target.style.setProperty( '--d', Math.min( k ++, 3 ) * 0.1 + 's' );
 			e.target.classList.add( 'in' );
 			$$( '.k', e.target ).forEach( countUp );
 			io.unobserve( e.target );
 		}
-	}, { rootMargin: '0px 0px -40px 0px', threshold: [ 0, 0.1, 0.2, 0.35 ] } );
+	}, { rootMargin: `0px 0px -${ MARGIN }px 0px`, threshold: steps } );
 	$$( '.rv' ).forEach( n => io.observe( n ) );
 }
 

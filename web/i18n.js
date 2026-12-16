@@ -196,9 +196,20 @@ export const KA = {
 
 	/* ------------------------------------------------------- developer */
 	'About the developer': 'დეველოპერის შესახებ',
-	'LP Group: we finish what we start': 'ელპი ჯგუფი: რასაც ვიწყებთ, ვასრულებთ',
-	'<span data-v="years">14</span> years in construction, <span data-v="delivered">9</span> buildings delivered, <span data-v="families">1,200</span> families already moved in. <span data-v="project">Todria 11</span> is the proof — finished and standing.':
-		'<span data-v="years"></span> წელი მშენებლობაში, <span data-v="delivered"></span> ჩაბარებული კორპუსი, <span data-v="families"></span> უკვე შესახლებული ოჯახი. <span data-v="project"></span> ამის დადასტურებაა — დასრულებული და მდგარი.',
+	/* The slogan, the positioning line and the three values are the brand
+	 * strategy's own Georgian (docs/brand-strategy.txt), said as "we". */
+	'We build quality living space': 'ვაშენებთ ხარისხიან საცხოვრებელ სივრცეს',
+	'LP Group is a trusted, responsible developer. We build quality homes for families who want a safe, stable and calm place to live. <span data-v="project">Todria 11</span> is the proof — finished and standing.':
+		'ელპი ჯგუფი სანდო და პასუხისმგებლიანი დეველოპერია. ვქმნით ხარისხიან საცხოვრებელ სივრცეს ოჯახებისთვის, რომლებიც ეძებენ უსაფრთხო, სტაბილურ და მშვიდ გარემოს. <span data-v="project"></span> ამის დადასტურებაა — დასრულებული და მდგარი.',
+	'Quality': 'ხარისხი',
+	'No compromise at the cost of quality. Every material is chosen and tested for durability and stability.':
+		'არანაირი კომპრომისი ხარისხის ხარჯზე. ყველა მასალა შერჩეული და დატესტილია გამძლეობასა და სტაბილურობაზე.',
+	'Safety': 'უსაფრთხოება',
+	'We build what we would live in ourselves. Every technical detail is doubly secured — simply meeting the standard is not enough for us.':
+		'ვაშენებთ ისეთს, სადაც თავად ვიცხოვრებდით. ყველა ტექნიკური დეტალი ორმაგი დაზღვევით სრულდება — უბრალოდ სტანდარტის დაკმაყოფილება ჩვენთვის საკმარისი არ არის.',
+	'Responsibility': 'პასუხისმგებლობა',
+	'We answer for the whole process and for the long-term result — not only for the building, but for the place it stands in.':
+		'პასუხს ვაგებთ სრულ პროცესსა და გრძელვადიან შედეგზე — არა მხოლოდ შენობაზე, არამედ გარემოზეც, სადაც ის დგას.',
 	'Years in construction': 'წელი მშენებლობაში',
 	'Buildings delivered': 'ჩაბარებული კორპუსი',
 	'Families moved in': 'შესახლებული ოჯახი',
@@ -251,8 +262,8 @@ export const KA = {
 
 	/* ---------------------------------------------------------- footer */
 	'LP Group': 'ელპი ჯგუფი',
-	'A finished residential building in <span data-v="district">Todria</span>, <span data-v="city">Rustavi</span>. Keys right after purchase.':
-		'დასრულებული საცხოვრებელი კორპუსი <span data-v="district"></span>ში, <span data-v="city"></span>. გასაღები შეძენისთანავე.',
+	'We build quality living space. A finished residential building in <span data-v="district">Todria</span>, <span data-v="city">Rustavi</span>. Keys right after purchase.':
+		'ვაშენებთ ხარისხიან საცხოვრებელ სივრცეს. დასრულებული საცხოვრებელი კორპუსი <span data-v="district"></span>ში, <span data-v="city"></span>. გასაღები შეძენისთანავე.',
 	'Sales office': 'გაყიდვების ოფისი',
 	'The project': 'პროექტი',
 	'Available flats': 'თავისუფალი ბინები',
@@ -553,8 +564,8 @@ export function applyLang( next, root = document.body ) {
 
 /* The tab and the search result, which are not in the body. */
 const HEAD_KA = {
-	title: 'ელპი ჯგუფი — შენობა მზადაა, თქვენი ბინა გელოდებათ',
-	description: 'ელპი ჯგუფის დასრულებული საცხოვრებელი კორპუსი რუსთავში. '
+	title: 'ელპი ჯგუფი — ვაშენებთ ხარისხიან საცხოვრებელ სივრცეს',
+	description: 'ელპი ჯგუფი — სანდო და პასუხისმგებლიანი დეველოპერი. დასრულებული საცხოვრებელი კორპუსი რუსთავში: '
 		+ 'აირჩიეთ ბინა ონლაინ, დაათვალიერეთ 3D-ში და მიიღეთ გასაღები შეძენისთანავე.',
 };
 let HEAD_EN = null;

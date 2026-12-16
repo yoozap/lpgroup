@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>LP Group — the building is ready, your flat is waiting</title>
-<meta name="description" content="A finished residential building by LP Group in Rustavi. Choose a flat online, walk through it in 3D, and get the keys right after purchase.">
+<title>LP Group — we build quality living space</title>
+<meta name="description" content="LP Group is a trusted, responsible developer. A finished residential building in Rustavi: choose a flat online, walk through it in 3D, and get the keys right after purchase.">
 <meta name="theme-color" content="#f9f0e7">
 <!-- The sales office's API (Flats Control Panel -> Settings -> Site connection -> Public API address).
      Empty: this machine's panel when the page is opened locally, otherwise none. See web/api.js. -->
@@ -12,6 +12,22 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d3559'/%3E%3Cpath d='M8 8v16h7' stroke='%23e5af69' stroke-width='2.6' fill='none' stroke-linecap='square'/%3E%3Cpath d='M18 24V8h4a4 4 0 0 1 0 8h-4' stroke='%23e5af69' stroke-width='2.6' fill='none'/%3E%3C/svg%3E">
 <link rel="preload" href="./fonts/Jost.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./fonts/NotoSansGeorgian.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The hero's still (site.css `#stage`), asked for with the fonts. As a CSS
+     background it was not known of until the stylesheet had been read, so a
+     first visit opened on a bare navy panel and the picture popped in whole.
+     Not when this window has its own still kept (the script before `main`). -->
+<script>
+( function () {
+	try {
+		var p = JSON.parse( localStorage.getItem( 'lp:poster' ) || 'null' );
+		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3 ) return;
+	} catch ( e ) {}
+	var l = document.createElement( 'link' );
+	l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high';
+	l.href = matchMedia( '(orientation:portrait)' ).matches ? './poster-tall.webp' : './poster-wide.webp';
+	document.head.appendChild( l );
+} )();
+</script>
 <link rel="stylesheet" href="./site.css">
 <link rel="modulepreload" href="./vendor/three-min/build/three.webgpu.js">
 <link rel="modulepreload" href="./vendor/three-min/build/three.core.js">
@@ -114,6 +130,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 	return p;
 } )();
 </script>
+<link rel="stylesheet" href="./motion.css">
 </head>
 <body data-embed="1">
 
@@ -152,7 +169,6 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
       <a href="#flats">Flats</a>
       <a href="#location">Location</a>
       <a href="#prices">Prices</a>
-      <a href="#gallery">Gallery</a>
       <a href="#contacts">Contacts</a>
     </nav>
     <a class="tel" data-v="phone" href="#" data-href="tel">+995 591 70 04 00</a>
@@ -578,30 +594,33 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
   </div>
 </section>
 
-<!-- ============================================================ gallery -->
-<section id="gallery" class="sec" data-rules>
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="eyebrow">Real photos &amp; video</span>
-      <h2 class="hd">Real photos. No renders.</h2>
-      <p class="lead">Every image here was taken on site. Come and compare for yourself.</p>
-    </div>
-    <div class="tabs rv" id="gtabs" role="tablist"></div>
-    <div class="grid-g rv" id="ggrid"></div>
-    <div class="actions rv"><a class="btn btn--amber" href="#contacts">Book a viewing — today or this weekend</a></div>
-  </div>
-</section>
-
 <!-- ========================================================== developer -->
 <section id="developer" class="sec sec--navy" data-rules>
   <div class="wrap">
     <div class="sec-head rv">
       <span class="eyebrow">About the developer</span>
-      <h2 class="hd">LP Group: we finish what we start</h2>
-      <p class="lead"><span data-v="years">14</span> years in construction,
-        <span data-v="delivered">9</span> buildings delivered,
-        <span data-v="families">1,200</span> families already moved in.
+      <h2 class="hd">We build quality living space</h2>
+      <p class="lead">LP Group is a trusted, responsible developer. We build quality homes for
+        families who want a safe, stable and calm place to live.
         <span data-v="project">Todria 11</span> is the proof — finished and standing.</p>
+    </div>
+    <!-- The brand's three values, in its own words (docs/brand-strategy.txt). -->
+    <div class="cells cells-3 rv" style="margin-top:clamp(36px,4.5vw,64px)">
+      <div class="cell">
+        <div class="ico"><svg><use href="#i-check"/></svg></div>
+        <h3>Quality</h3>
+        <p>No compromise at the cost of quality. Every material is chosen and tested for durability and stability.</p>
+      </div>
+      <div class="cell">
+        <div class="ico"><svg><use href="#i-shield"/></svg></div>
+        <h3>Safety</h3>
+        <p>We build what we would live in ourselves. Every technical detail is doubly secured — simply meeting the standard is not enough for us.</p>
+      </div>
+      <div class="cell">
+        <div class="ico"><svg><use href="#i-pin"/></svg></div>
+        <h3>Responsibility</h3>
+        <p>We answer for the whole process and for the long-term result — not only for the building, but for the place it stands in.</p>
+      </div>
     </div>
     <div class="bigstats cells cells-3 rv">
       <div><div class="k"><span data-v="years">14</span></div><div class="l">Years in construction</div></div>
@@ -687,7 +706,8 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
       <div>
         <div class="logo"><span class="mk">LP</span><span class="wm">LP Group</span></div>
         <span class="ka">ელპი ჯგუფი</span>
-        <p style="margin-top:14px; max-width:34ch">A finished residential building in
+        <p style="margin-top:14px; max-width:34ch">We build quality living space.
+          A finished residential building in
           <span data-v="district">Todria</span>, <span data-v="city">Rustavi</span>.
           Keys right after purchase.</p>
       </div>
@@ -728,6 +748,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 
 <div id="lightbox"><button class="x" aria-label="Close">✕</button><img alt=""></div>
 
+<script src="./motion.js"></script>
 <script type="module" src="./app.js"></script>
 <script type="module" src="./site.js"></script>
 </body>
