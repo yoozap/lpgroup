@@ -30,10 +30,18 @@ if ( ! home ) { console.error( 'no @gltf-transform in the npx cache: run blender
 const require = createRequire( path.join( home, 'x.js' ) );
 const { NodeIO } = require( '@gltf-transform/core' );
 const { KHRDracoMeshCompression, KHRMaterialsEmissiveStrength } = require( '@gltf-transform/extensions' );
-const { mergeDocuments } = require( '@gltf-transform/functions' );
+const { mergeDocuments, simplifyPrimitive, weldPrimitive } = require( '@gltf-transform/functions' );
+const { MeshoptSimplifier } = require( 'meshoptimizer' );
 const draco3d = require( 'draco3dgltf' );
 
-const KEEP = 0.5, IS_LEAF = /^foliage/;
+let KEEP = 0.5;
+const IS_LEAF = /^foliage/;
+/* A phone's trees, 2026-12-22 (owner, on a real iPhone: "still lags" - and
+ * chose the lighter picture): the trees were 654 k of the phone frame's
+ * 1.63 M triangles, more than the building. So the phone keeps three leaves
+ * in ten instead of five, grown by the same rule, and its trunks and
+ * branches are simplified to about a third. The building is not touched. */
+const KEEP_M = 0.3, BARK_M = 0.3, IS_BARK = /^bark$/;
 const BACK_ROW = /^hood_([04]\d|\d[04])_/;
 /* The street trees (not the terrace's planting, which is the building's own)
  * leave the street file for the neighbourhood's, which the page fetches AFTER
@@ -146,6 +154,21 @@ for ( const [ name, tag ] of [ [ 'scene-street', 'm' ], [ 'scene-hood', 'm' ], [
 			m.dispose();
 		}
 	}
+	KEEP = tag === 'm' ? KEEP_M : 0.5;
+	let barkWas = 0, barkNow = 0;
+	if ( tag === 'm' ) {
+		await MeshoptSimplifier.ready;
+		const done = new Set();
+		for ( const mesh of doc.getRoot().listMeshes() ) for ( const prim of mesh.listPrimitives() ) {
+			const m = prim.getMaterial();
+			if ( ! m || ! IS_BARK.test( m.getName() ) || done.has( prim ) || ! prim.getIndices() ) continue;
+			done.add( prim );
+			barkWas += prim.getIndices().getCount() / 3;
+			weldPrimitive( prim, {} );
+			simplifyPrimitive( prim, { simplifier: MeshoptSimplifier, ratio: BARK_M, error: 0.02 } );
+			barkNow += prim.getIndices().getCount() / 3;
+		}
+	}
 	let was = 0, now = 0;
 	const seen = new Set();
 	for ( const mesh of doc.getRoot().listMeshes() ) for ( const prim of mesh.listPrimitives() ) {
@@ -179,5 +202,5 @@ for ( const [ name, tag ] of [ [ 'scene-street', 'm' ], [ 'scene-hood', 'm' ], [
 		quantizationBits: { POSITION: 14, NORMAL: 10, COLOR: 8, TEX_COORD: 12, GENERIC: 12 } } );
 	await io.write( out, doc );
 	const kb = ( f ) => ( fs.statSync( f ).size / 1024 ).toFixed( 0 );
-	console.log( `${ name }-${ tag }: ${ moved } street-tree nodes ${ name === 'scene-street' ? 'out' : 'in' }, leaves ${ was } -> ${ now } triangles${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
+	console.log( `${ name }-${ tag }: ${ moved } street-tree nodes ${ name === 'scene-street' ? 'out' : 'in' }, leaves ${ was } -> ${ now } triangles${ barkWas ? `, bark ${ barkWas } -> ${ barkNow }` : '' }${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
 }

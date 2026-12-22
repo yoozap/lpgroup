@@ -85,6 +85,10 @@
      painted, or at once if the scene is started first (the loader at the foot
      of the page). -->
 <script>
+/* app.js' own `IS_PHONE`, known before anything is fetched. */
+window.__phone = ! /[?&]tier=full/.test( location.search ) && ( /[?&]phone=1/.test( location.search ) || /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent )
+	|| ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
+	|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 ) );
 window.__sceneMods = ["./vendor/three-min/build/three.webgpu.js", "./vendor/three-min/build/three.core.js", "./app.js", "./sky.js", "./materials.js", "./vendor/three-min/build/three.tsl.js", "./vendor/three-min/examples/jsm/loaders/GLTFLoader.js", "./vendor/three-min/examples/jsm/utils/BufferGeometryUtils.js", "./vendor/three-min/examples/jsm/utils/SkeletonUtils.js", "./vendor/three-min/examples/jsm/loaders/DRACOLoader.js", "./vendor/three-min/examples/jsm/controls/OrbitControls.js", "./vendor/three-min/examples/jsm/controls/TransformControls.js", "./vendor/three-min/examples/jsm/lights/SunLight.js", "./vendor/three-min/examples/jsm/lights/SunLightShadow.js", "./vendor/three-min/examples/jsm/lights/SunLightNode.js", "./vendor/three-min/examples/jsm/lights/SunShadowNode.js", "./vendor/three-min/examples/jsm/tsl/display/GTAONode.js", "./vendor/three-min/examples/jsm/tsl/display/TRAANode.js", "./vendor/three-min/examples/jsm/tsl/utils/TAAUtils.js", "./vendor/three-min/examples/jsm/tsl/display/BloomNode.js", "./vendor/three-min/examples/jsm/tsl/display/ChromaticAberrationNode.js"];
 window.__sceneFetch = function () {
 if ( window.__sceneFetched ) return; window.__sceneFetched = true;
@@ -138,6 +142,14 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 } )();
 };
 if ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) window.__sceneFetch();
+/* A phone opens on the still and starts the scene only when it is asked for
+ * (the loader at the foot of the page), so its files are not raced against
+ * the page either: they are fetched once the page has loaded and stood a
+ * few seconds, and not at all for a visitor who asked to save data. */
+else if ( window.__phone ) {
+	if ( ! ( navigator.connection && navigator.connection.saveData ) )
+		addEventListener( 'load', function () { setTimeout( window.__sceneFetch, 3500 ); } );
+}
 else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sceneFetch, 300 ); } );
 </script>
 <link rel="stylesheet" href="./motion.css">
@@ -236,7 +248,10 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
       through it in 3D, and get the keys right after purchase.</p>
     <!-- The whole inventory, one click from the fold: it opens as a
          full-screen popup, with the scene switched off behind it. -->
-    <div class="heroact intro" style="--d:.45s"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a></div>
+    <div class="heroact intro" style="--d:.45s"><a class="btn btn--amber" id="availopen" href="#flats">See available flats</a>
+      <!-- A phone opens on the still; this (or a tap on the building, an
+           entrance, a flat) is what starts the scene there. -->
+      <button class="btn" id="go3d" type="button">View in 3D</button></div>
     <!-- The building's own street doors: each one walks the visitor up to
          it and in, on foot (app.js "walking the building"). -->
     <p class="walkin intro" style="--d:.6s">Walk in: <a href="#walk-C1" data-walkin="1">Entrance 1</a> <a href="#walk-C2" data-walkin="2">Entrance 2</a> <a href="#walk-C3" data-walkin="3">Entrance 3</a></p>
@@ -775,6 +790,8 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	var done = false;
 	function go() {
 		if ( done ) return; done = true;
+		var H = document.documentElement.classList;
+		if ( H.contains( 'scene-idle' ) ) { H.remove( 'scene-idle' ); H.add( 'scene-boot' ); }
 		window.__sceneFetch();                 // the model and the modules, if they are not on their way yet
 		var s = document.createElement( 'script' ); s.type = 'module'; s.src = './app.js';
 		document.head.appendChild( s );
@@ -794,6 +811,7 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	}
 	addEventListener( 'pointerdown', onDown, true ); addEventListener( 'pointerup', onUp, true );
 	addEventListener( 'lp:ready', function () {
+		document.documentElement.classList.remove( 'scene-boot' );
 		removeEventListener( 'pointerdown', onDown, true ); removeEventListener( 'pointerup', onUp, true );
 		if ( ! tap ) return;
 		setTimeout( function () {
@@ -818,6 +836,15 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	 * tap or a click on the building (`onUp`) or a key; and app.js holds each
 	 * piece of its start while the page is moving (`scrollRest`).
 	 * `?scenetouch=1` is the old rule. */
+	/* A phone is not given the scene until it asks (owner, 2026-12-22, on an
+	 * iPhone: "it loads for ages and lags" - and chose the still first, the
+	 * 3D on a tap). The still is the same picture; the page under it is free
+	 * to load and scroll with nothing compiling behind it. A tap on the
+	 * building, the button, an entrance or a flat starts it (`go`,
+	 * site.js `sceneLater`). `?scene=now` is the old behaviour. */
+	var b3 = document.getElementById( 'go3d' );
+	if ( b3 ) b3.addEventListener( 'click', go );
+	if ( window.__phone ) { document.documentElement.classList.add( 'scene-idle' ); return; }
 	if ( /[?&]scenetouch=1/.test( location.search ) ) {
 		[ 'pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown', 'scroll' ].forEach( function ( e ) {
 			addEventListener( e, go, { once: true, passive: true, capture: true } );

@@ -101,6 +101,7 @@ export const KA = {
 	'<span data-v="project">Todria 11</span> is a finished residential building by LP Group in <span data-v="district">Todria</span>. The facade, lobby, lifts, courtyard and parking are complete. You buy exactly what you see — not a render.':
 		'<span data-v="project"></span> — ელპი ჯგუფის დასრულებული საცხოვრებელი კორპუსი <span data-v="district"></span>ზე. ფასადი, ჰოლი, ლიფტები, ეზო და პარკინგი მზადაა. ყიდულობთ ზუსტად იმას, რასაც ხედავთ — და არა რენდერს.',
 	'See available flats': 'იხილეთ თავისუფალი ბინები',
+	'View in 3D': 'ნახეთ 3D-ში',
 	'Finished, not promised': 'დასრულებული, და არა დაპირებული',
 	'The building is complete. Visit any day and inspect your flat in person.':
 		'შენობა დასრულებულია. მობრძანდით ნებისმიერ დღეს და ადგილზე დაათვალიერეთ თქვენი ბინა.',

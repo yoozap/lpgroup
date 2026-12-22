@@ -337,7 +337,21 @@ const DEVICE = { tier: 'full', why: [], backend: '', gpu: '', cores: navigator.h
  * megapixel and a half nobody can see at arm's length), and the ladder
  * starts lower down and climbs on evidence, instead of opening on the
  * densest frame the page has and falling off it while the visitor watches. */
-const PHONE_PR = 2, PHONE_STEP0 = 5;
+/* 2026-12-22, the owner on a real iPhone again: "it still lags - and
+ * between the steps too", and of the two ways out chose the lighter picture.
+ * So a phone's frame is 1.5 buffer pixels a pixel (the 4x MSAA keeps the
+ * edges; `?phonepr=`), and it is ONE size (`PHONE_STEADY`, `?steady=0`): the
+ * ladder used to resize the buffer on every step - 0.76x while a storey
+ * opened, 2x when it stopped, a 4 Mpx supersample a second later - and each
+ * resize is the output, the depth, the MSAA samples and ten bloom targets
+ * allocated again, on a phone, in the middle of the transition it was meant
+ * to smooth. Now the buffer is made once. A phone that cannot hold the
+ * display's pace at that size drops to three quarters of it, once
+ * (`phoneLow`), and only then is asked for thirty. */
+const PHONE_PR = + ( __q.get( 'phonepr' ) || 1.5 ), PHONE_STEP0 = 5;
+const PHONE_STEADY = __q.get( 'steady' ) !== '0';
+let phoneLow = false;
+const phoneSteady = () => PHONE_STEADY && DEVICE.mobile && DEVICE.lite;
 const PHONE_PREWARM_MS = 4000;       // the storeys start warming this long after the street is up
 /* Known before anything is asked of the GPU - the address is all it takes -
  * because the first files the page fetches already depend on it. */
@@ -778,7 +792,7 @@ const stillPick = () => {
 	if ( ssMoves < SS_MOVES && Math.abs( s - ssHeld ) > SS_BAND * ssHeld ) { ssHeld = s; ssMoves ++; }
 	return ssHeld;
 };
-const currentPR = () => basePR * ( ADAPT
+const currentPR = () => basePR * ( phoneSteady() ? ( phoneLow ? 0.75 : 1 ) : ADAPT
 	? ( stillNow() && stillFrames >= STILL_DWELL ? stillPick() : STEPS[ prStep ] )
 	: ( fullRes ? 1 : MOVE_SCALE ) );
 
@@ -987,8 +1001,11 @@ function rate() {
 		}
 		// a phone at one pixel a pixel and still missing sixty: thirty, and climb
 		else if ( DEVICE.mobile && DEVICE.lite && ! phone30 && ! warming && STEPS[ prStep ] <= 0.5 && ++ phoneMiss >= PHONE_30_AFTER ) {
+			if ( phoneSteady() && ! phoneLow ) { phoneLow = true; phoneMiss = 0; holdFor = 24; console.info( 'device: this phone draws at three quarters' ); }
+			else {
 			phone30 = true; prCap = 0; probeAt = now; probeWait = PROBE_AFTER; overRun = missWin = 0; holdFor = 24;
 			console.info( 'device: this phone is asked for 30' );
+			}
 		}
 		// on the floor and still missing: this device needs the rungs under it
 		// (not on foot: a walk's frame is this thread's draw calls, and a device

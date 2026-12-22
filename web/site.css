@@ -622,6 +622,18 @@ body.scene2 #hero .heroline, body.scene2 #hero h1, body.scene2 #hero .lead, body
    page held still underneath. Its bar stays at the top of it, so the way
    out is always in reach however far down the list the visitor is. */
 #hero .heroact{margin-top:28px; pointer-events:auto}
+/* The phone's way into the scene (index.html's loader): there until the
+   scene is up, turning while it comes. */
+#hero .heroact{display:flex; flex-wrap:wrap; gap:10px}
+#go3d{display:none; --bg:rgba(9,20,38,.55); --fg:#fff8ef; --bd:rgba(255,248,239,.6)}
+html.scene-idle #go3d, html.scene-boot #go3d{display:inline-flex}
+html.scene-boot #go3d{pointer-events:none; opacity:.85}
+html.scene-boot #go3d::before{
+  content:""; width:14px; height:14px; margin-right:10px; border-radius:50%; flex:0 0 auto;
+  border:2px solid rgba(255,248,239,.3); border-top-color:var(--amber); animation:bootspin .8s linear infinite;
+}
+/* nothing is loading until it is asked for, so nothing turns */
+html.scene-idle #stage::after{display:none}
 body.scene2 #hero .heroact{display:none}
 html.availlock{overflow:hidden}
 main>section#flats{                  /* (outranks `main>section:not(#hero)`) */
