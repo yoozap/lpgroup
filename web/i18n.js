@@ -114,6 +114,10 @@ export const KA = {
 	'Functionally planned spaces that make the most of every square metre.':
 		'ფუნქციურად დაგეგმარებული სივრცეები, ფართობის მაქსიმალურად ეფექტური ათვისება.',
 	'Offices · second floor': 'ოფისები · მეორე სართული',
+	'Open terrace': 'ღია ტერასა',
+	/* after a number Georgian keeps the noun singular: 12 ოფისი */
+	'offices': 'ოფისი',
+	'm²': 'მ²',
 	'Modern commercial and office spaces with an open terrace': 'თანამედროვე კომერციული-საოფისე სივრცეები ღია ტერასით',
 	'A modern working environment, natural light and a spacious terrace: room for business and for new opportunities.':
 		'თანამედროვე სამუშაო გარემო, ბუნებრივი განათება და ვრცელი ტერასა — სივრცე ბიზნესისთვის და ახალი შესაძლებლობებით.',

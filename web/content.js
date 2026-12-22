@@ -65,6 +65,7 @@ export const SITE = {
 	parkingOut: BUILDING.parkingOutdoor,
 	offices: BUILDING.offices,
 	officeArea: BUILDING.officeArea,
+	terraceArea: BUILDING.terraceArea,
 	commercialArea: BUILDING.commercialArea,
 	built: '100%',
 	keys: 'Right after purchase',

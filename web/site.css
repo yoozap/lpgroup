@@ -1495,6 +1495,34 @@ body:has(#boot.gone) #stage::after, body:has(#booterr:not(:empty)) #stage::after
 }
 .finish svg{flex:0 0 auto}
 
+/* ------------------------------------------------------------- offices
+   The second floor: under the headline, the three figures off the plans
+   in hairlined columns and the button on the last three. No picture
+   (owner, 2026-12-22: the frames of the scene were "ugly"). */
+.ofc{
+  margin-top:clamp(34px,4.5vw,68px);
+  display:grid; grid-template-columns:repeat(12,1fr); column-gap:var(--gap); align-items:stretch;
+  border-top:1px solid var(--on-navy-line); border-bottom:1px solid var(--on-navy-line);
+}
+.ofc-nums{grid-column:1/span 9; display:grid; grid-template-columns:repeat(3,1fr); column-gap:var(--gap)}
+.ofc-nums>div{padding:clamp(24px,2.8vw,44px) 0; border-left:1px solid var(--on-navy-line); padding-left:var(--gap)}
+.ofc-nums>div:first-child{border-left:0; padding-left:0}
+.ofc-nums .k{font-size:clamp(2.2rem,4.4vw,4.4rem); white-space:nowrap}
+.ofc-nums .k small{font-size:.34em}
+.ofc-nums .l{margin-top:16px}
+.ofc .btn{grid-column:10/-1; align-self:center; justify-content:center}
+@media (max-width:900px){
+  .ofc{border-bottom:0}
+  .ofc-nums{grid-column:1/-1; border-bottom:1px solid var(--on-navy-line)}
+  .ofc .btn{grid-column:1/-1; margin-top:22px}
+}
+@media (max-width:560px){
+  .ofc-nums>div{padding:20px 0 20px 12px}
+  .ofc-nums .k{font-size:1.5rem}
+  .ofc-nums .k small{font-size:.5em; margin-left:3px}
+  .ofc-nums .l{font-size:10.5px; letter-spacing:.08em; margin-top:10px}
+}
+
 /* -------------------------------------------------------------- prices */
 .pcard{text-align:left; cursor:pointer; border:0; background:var(--cream); transition:background .18s}
 .sec--paper .pcard{background:var(--paper-2)}

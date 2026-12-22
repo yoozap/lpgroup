@@ -6841,7 +6841,18 @@ const LITE_MSAA = + ( __q.get( 'msaa' ) || 4 );
 function buildPipelineLite() {
 	DEVICE.lite = true;
 	prePass = aoPass = traaNode = null;
-	scenePass = pass( scene, camera, { samples: LITE_MSAA } );
+	/* The four samples live and die in the tile. Nothing after this pass
+	 * reads the multisampled colour or the depth - bloom and the grade read
+	 * the RESOLVED colour - but three stores both by default, and on a
+	 * tile-based GPU that store is the frame's biggest write: 4 samples x
+	 * (8 bytes of half-float colour + 4 of depth) per pixel, ~67 MB a frame
+	 * at the phone's 2x. Discarded, the resolve is all that leaves the chip,
+	 * and where the browser offers transient attachments the samples get no
+	 * memory at all. `?msaastore=1` stores them as before. */
+	const keepMS = __q.get( 'msaastore' ) === '1';
+	scenePass = pass( scene, camera, { samples: LITE_MSAA,
+		storeMultisampledColorBuffer: keepMS, storeMultisampledDepthBuffer: keepMS,
+		storeMultisampledStencilBuffer: keepMS } );
 	const beauty = scenePass.getTextureNode();
 	const glow = bloom( beauty, 0.20, 0.46, 0.90 );
 	const img = beauty.add( glow );

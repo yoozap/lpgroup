@@ -175,6 +175,7 @@ const FACTS = {
 	parkingOut: num( SITE.parkingOut ),
 	commercialArea: num( Math.round( SITE.commercialArea ) ),
 	officeArea: num( Math.round( SITE.officeArea ) ),
+	terraceArea: num( Math.round( SITE.terraceArea ) ),
 	get parkingLine() { return tf( 'Yes - {u} underground spaces on level -1, and {o} outdoor spaces around the building.',
 		{ u: SITE.parkingUnder, o: SITE.parkingOut } ); },
 	get banksLine() { return val( SITE.banks ).map( t ).join( ', ' ); },
