@@ -792,10 +792,11 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 <script>
 ( function () {
 	var done = false;
-	function go() {
-		if ( done ) return; done = true;
+	function go( quiet ) {
 		var H = document.documentElement.classList;
-		if ( H.contains( 'scene-idle' ) ) { H.remove( 'scene-idle' ); H.add( 'scene-boot' ); }
+		// asked for by a person: the button turns, also when the quiet start is already under way
+		if ( quiet !== true && H.contains( 'scene-idle' ) ) { H.remove( 'scene-idle' ); H.add( 'scene-boot' ); }
+		if ( done ) return; done = true;
 		window.__sceneFetch();                 // the model and the modules, if they are not on their way yet
 		var s = document.createElement( 'script' ); s.type = 'module'; s.src = './app.js';
 		document.head.appendChild( s );
@@ -815,7 +816,7 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	}
 	addEventListener( 'pointerdown', onDown, true ); addEventListener( 'pointerup', onUp, true );
 	addEventListener( 'lp:ready', function () {
-		document.documentElement.classList.remove( 'scene-boot' );
+		document.documentElement.classList.remove( 'scene-boot', 'scene-idle' );
 		removeEventListener( 'pointerdown', onDown, true ); removeEventListener( 'pointerup', onUp, true );
 		if ( ! tap ) return;
 		setTimeout( function () {
@@ -855,7 +856,30 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	 * site.js `sceneLater`). `?scene=now` is the old behaviour. */
 	var b3 = document.getElementById( 'go3d' );
 	if ( b3 ) b3.addEventListener( 'click', go );
-	if ( window.__phone ) { document.documentElement.classList.add( 'scene-idle' ); return; }
+	if ( window.__phone ) {
+		document.documentElement.classList.add( 'scene-idle' );
+		/* ...and it is not made to wait for it either (owner, 2026-12-23: "the
+		 * loading takes too long" - ten seconds and more from the tap to the
+		 * picture on an iPhone). The scene is put together behind the still
+		 * while the first screen is being read: begun a few seconds after the
+		 * page has loaded, once nothing has moved for a moment, with no mark of
+		 * loading - the still simply comes alive when it is ready. A tap in the
+		 * meantime turns the button as before. Not for a visitor saving data,
+		 * a phone short of memory, or one that has just lost its context.
+		 * `?autoscene=0` is the tap alone. */
+		var mem = navigator.deviceMemory, save = navigator.connection && navigator.connection.saveData;
+		if ( lost || save || ( mem && mem < 4 ) || /[?&]autoscene=0/.test( location.search ) ) return;
+		var touched = 0, stir = function () { touched = Date.now(); };
+		[ 'scroll', 'touchstart', 'touchmove' ].forEach( function ( e ) { addEventListener( e, stir, { passive: true, capture: true } ); } );
+		var quiet = function () {
+			if ( done ) return;
+			if ( document.hidden || Date.now() - touched < 1200 ) return setTimeout( quiet, 400 );
+			go( true );
+		};
+		var arm = function () { setTimeout( quiet, 4000 ); };
+		if ( document.readyState === 'complete' ) arm(); else addEventListener( 'load', arm );
+		return;
+	}
 	if ( /[?&]scenetouch=1/.test( location.search ) ) {
 		[ 'pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown', 'scroll' ].forEach( function ( e ) {
 			addEventListener( e, go, { once: true, passive: true, capture: true } );
