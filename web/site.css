@@ -362,6 +362,13 @@ main{background:var(--navy-900)}
 #frame{position:relative; overflow:hidden; touch-action:none; width:100%; height:100%}
 /* (it takes a click now - see `frame` in site.js - and must not flash for it) */
 #frame{-webkit-tap-highlight-color:transparent}
+/* On the street a finger on the building does nothing but tap - the hero is
+   turned by its own stick (`#heropad`) - so it may carry the page: with
+   `none` the whole first screen refused to scroll, and only a thumb on the
+   strip under it moved anything (owner, on an iPhone, 2026-12-23). The floor
+   view, a flat and the walk keep every drag for themselves. */
+/* (the canvas carries `touch-action:none` in its own style, hence the weight) */
+@media (pointer:coarse){ body:not(.scene2) #frame, body:not(.scene2) #frame canvas{touch-action:pan-y !important} }
 /* something was asked of the scene before it was up (site.js `sceneLater`) */
 html.scene-wait, html.scene-wait a, html.scene-wait button{cursor:progress}
 #frame canvas{display:block}
