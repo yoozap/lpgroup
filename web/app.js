@@ -1958,8 +1958,11 @@ const PREBUILD_MAX = + ( __q.get( 'prebuildmax' ) || 40000 );
 /* Meshes shown per frame while it runs: nobody is watching these frames, so
  * the lots are bigger than the street's (one or two), but each mesh is still
  * a shader written on the main thread and a task has to stay short. */
-const PREBUILD_LOT = + ( __q.get( 'prebuildlot' ) || 3 );
-const PREBUILD_PR = + ( __q.get( 'prebuildpr' ) || 1 );
+/* (64 and a quarter since 2026-12-23, timed on the owner's iPhone: 3.5 s of
+ * prebuild at 3 and 1, 2.9 s at these - its frames are drawn for nobody, and
+ * there the frame is what a lot costs, not the shader's text.) */
+const PREBUILD_LOT = + ( __q.get( 'prebuildlot' ) || 64 );
+const PREBUILD_PR = + ( __q.get( 'prebuildpr' ) || 0.25 );
 let prebuilding = false, prebuilt = false;
 async function prebuild( lateStreet ) {
 	const t0 = performance.now(), T = [], tick = ( what ) => T.push( what + ' ' + Math.round( performance.now() - t0 ) );
