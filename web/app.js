@@ -3051,6 +3051,69 @@ function groupOf( o ) {
  * both, because they are the parts that may only happen once. */
 const TREE_TILE = + ( __q.get( 'treetile' ) ?? 50 );   // tree tile, metres (0: whole)
 const IS_TILED = /^(foliage|foliage_b|bark)$/;
+/* The weld's own arithmetic, without its garbage. The plain way - clone each
+ * piece, move the clone into the world, strip it, hand the lot to
+ * `mergeGeometries` - makes several typed arrays a piece and throws them all
+ * away: a few thousand pieces a weld, and on the owner's iPhone the street's
+ * weld was one 2.4 s task and the neighbourhood's 2.2 s, where this Mac does
+ * them in 0.15 and 0.1 (measured on the phone, 2026-12-23; that is not a
+ * slower processor, it is the collector). Here the welded arrays are made
+ * once and each piece is written straight into them - same positions, same
+ * normals, same order, same index. Anything it does not know (quantised or
+ * interleaved attributes, a piece without normals, mixed indexing) it
+ * declines, and the plain way takes it. `?fastweld=0`. */
+const FAST_WELD = __q.get( 'fastweld' ) !== '0';
+const _fwN = new THREE.Matrix3();
+function fastWeld( list, keepColor ) {
+	let nv = 0, ni = 0, indexed = null, c0 = null;
+	for ( const m of list ) {
+		const g = m.geometry, p = g.attributes.position, n = g.attributes.normal;
+		if ( ! p || ! n || ! ( p.array instanceof Float32Array ) || ! ( n.array instanceof Float32Array )
+			|| p.isInterleavedBufferAttribute || n.isInterleavedBufferAttribute
+			|| p.itemSize !== 3 || n.itemSize !== 3 || p.normalized || n.normalized || p.count !== n.count ) return null;
+		if ( g.morphAttributes && Object.keys( g.morphAttributes ).length ) return null;
+		const has = !! g.index;
+		if ( indexed === null ) indexed = has; else if ( indexed !== has ) return null;
+		if ( keepColor ) {
+			const c = g.attributes.color;
+			if ( ! c || c.isInterleavedBufferAttribute || c.count !== p.count ) return null;
+			if ( ! c0 ) c0 = c;
+			else if ( c.array.constructor !== c0.array.constructor || c.itemSize !== c0.itemSize || c.normalized !== c0.normalized ) return null;
+		}
+		nv += p.count;
+		if ( has ) ni += g.index.count;
+	}
+	if ( ! nv ) return null;
+	const P = new Float32Array( nv * 3 ), N = new Float32Array( nv * 3 );
+	const C = keepColor ? new c0.array.constructor( nv * c0.itemSize ) : null;
+	const I = indexed ? ( nv > 65535 ? new Uint32Array( ni ) : new Uint16Array( ni ) ) : null;
+	let v = 0, k = 0;
+	for ( const m of list ) {
+		m.updateWorldMatrix( true, false );
+		const g = m.geometry, e = m.matrixWorld.elements, q = _fwN.getNormalMatrix( m.matrixWorld ).elements;
+		const pa = g.attributes.position.array, na = g.attributes.normal.array, cnt = g.attributes.position.count;
+		for ( let i = 0, o = v * 3; i < cnt * 3; i += 3, o += 3 ) {
+			const x = pa[ i ], y = pa[ i + 1 ], z = pa[ i + 2 ];
+			const w = 1 / ( e[ 3 ] * x + e[ 7 ] * y + e[ 11 ] * z + e[ 15 ] );
+			P[ o ] = ( e[ 0 ] * x + e[ 4 ] * y + e[ 8 ] * z + e[ 12 ] ) * w;
+			P[ o + 1 ] = ( e[ 1 ] * x + e[ 5 ] * y + e[ 9 ] * z + e[ 13 ] ) * w;
+			P[ o + 2 ] = ( e[ 2 ] * x + e[ 6 ] * y + e[ 10 ] * z + e[ 14 ] ) * w;
+			const a = na[ i ], b = na[ i + 1 ], c = na[ i + 2 ];
+			const nx = q[ 0 ] * a + q[ 3 ] * b + q[ 6 ] * c, ny = q[ 1 ] * a + q[ 4 ] * b + q[ 7 ] * c, nz = q[ 2 ] * a + q[ 5 ] * b + q[ 8 ] * c;
+			const l = 1 / ( Math.sqrt( nx * nx + ny * ny + nz * nz ) || 1 );
+			N[ o ] = nx * l; N[ o + 1 ] = ny * l; N[ o + 2 ] = nz * l;
+		}
+		if ( C ) C.set( g.attributes.color.array.subarray( 0, cnt * c0.itemSize ), v * c0.itemSize );
+		if ( I ) { const ia = g.index.array, n = g.index.count; for ( let i = 0; i < n; i ++ ) I[ k + i ] = ia[ i ] + v; k += n; }
+		v += cnt;
+	}
+	const out = new THREE.BufferGeometry();
+	if ( I ) out.setIndex( new THREE.BufferAttribute( I, 1 ) );
+	out.setAttribute( 'position', new THREE.BufferAttribute( P, 3 ) );
+	out.setAttribute( 'normal', new THREE.BufferAttribute( N, 3 ) );
+	if ( C ) out.setAttribute( 'color', new THREE.BufferAttribute( C, c0.itemSize, c0.normalized ) );
+	return out;
+}
 function batchInto( root, only ) {
 	const byGeo = new Map();
 	// In developer mode every piece of the flat stays its own object so it can
@@ -3191,7 +3254,11 @@ function batchInto( root, only ) {
 		 * AFTER the strip above, and on the furniture only, which is a fifth
 		 * of the flat's vertices and nothing anywhere else. */
 		const foot = planClass.get( mat ) === PC_FURN;
-		const geos = list.map( ( m ) => {
+		/* (the swinging halves, the loggia glass and the furniture keep their
+		 * pieces - `doorStash`, `lgSrc`, the baked foot - so they go the plain way) */
+		const quick = FAST_WELD && ! swing && ! lg && ! foot ? fastWeld( list, keepColor ) : null;
+		if ( quick ) for ( const m of list ) m.removeFromParent();
+		const geos = quick ? [] : list.map( ( m ) => {
 			m.updateWorldMatrix( true, false );
 			const g = m.geometry.clone().applyMatrix4( m.matrixWorld );
 			for ( const name of Object.keys( g.attributes ) )
@@ -3201,8 +3268,8 @@ function batchInto( root, only ) {
 			m.removeFromParent();
 			return g;
 		} );
-		let merged = null;
-		try { merged = BufferGeometryUtils.mergeGeometries( geos, false ); } catch ( e ) { /* keep separate */ }
+		let merged = quick;
+		if ( ! merged ) try { merged = BufferGeometryUtils.mergeGeometries( geos, false ); } catch ( e ) { /* keep separate */ }
 		if ( merged && LEAF_KEEP < 1 && IS_LEAF.test( mat.name || '' ) ) merged = thinLeaves( merged, LEAF_KEEP );
 		if ( merged ) {
 			const mesh = new THREE.Mesh( merged, mat );
