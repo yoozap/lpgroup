@@ -154,23 +154,27 @@ const realImg = ( a ) =>
 	a.inner === 78.8 && a.balcony === 9.6 ? IMG_TWO
 		: a.inner === 48.3 && a.balcony === 3.9 ? IMG_ONE : null;
 
-/* Rates are the sales office's, not the architect's. The owner's figure,
- * 2026-12-16: $1100 a square metre, every type, every floor. The panel's own
- * list still replaces a flat's price when it has one (applyInventory). */
+/* Rates are the sales office's, not the architect's. The owner's figures,
+ * 2026-12-23: $1100 a square metre for a flat of up to 80 m2, $950 for a
+ * larger one - by the flat's TOTAL area (inner + balcony), the figure it is
+ * sold by; any type, any floor. (2026-12-16 it was $1100 for every flat.)
+ * The panel's list gives a flat its status; its prices are not taken yet
+ * (PANEL_PRICES, below). */
+export const RATE = ph( { upTo: 80, small: 1100, large: 950 } );
+const rateFor = ( total ) => total <= RATE.v.upTo ? RATE.v.small : RATE.v.large;
 const TYPE_DEF = [
-	{ key: 'studio', rooms: 0, label: 'Studio', rate: ph( 1100 ), img: IMG_ONE },
-	{ key: 'one', rooms: 1, label: '1-bedroom', rate: ph( 1100 ), img: IMG_ONE },
-	{ key: 'two', rooms: 2, label: '2-bedroom', rate: ph( 1100 ), img: IMG_TWO },
-	{ key: 'three', rooms: 3, label: '3-bedroom', rate: ph( 1100 ), img: IMG_TWO },
+	{ key: 'studio', rooms: 0, label: 'Studio', img: IMG_ONE },
+	{ key: 'one', rooms: 1, label: '1-bedroom', img: IMG_ONE },
+	{ key: 'two', rooms: 2, label: '2-bedroom', img: IMG_TWO },
+	{ key: 'three', rooms: 3, label: '3-bedroom', img: IMG_TWO },
 ];
 
 export const FLATS = PLAN_FLATS.map( ( p ) => {
 	const t = TYPE_DEF.find( t => t.key === p.type );
 	const fl = p.floor;
-	// a flat is worth more the higher it stands, and the top two floors
-	// carry a view premium - the sales office's rule, a placeholder here
-	const lift = 1;                           // (was a guess of 0.75% a floor and a view premium; the owner gave one figure)
-	const price = Math.round( p.area.total * t.rate.v * lift / 100 ) * 100;
+	// to the dollar, not to the hundred: the card divides it back into a rate
+	// per metre, and a rounded price read as $949 or $1101 a metre
+	const price = Math.round( p.area.total * rateFor( p.area.total ) );
 	const status = FOR_SALE.has( p.n ) ? 'available' : 'sold';
 	const img = realImg( p.area );
 	return {
@@ -199,13 +203,19 @@ export const SHOW = ph( '173' );
 
 export const TYPES = TYPE_DEF.map( ( t ) => {
 	const mine = FLATS.filter( f => f.type === t.key ).map( f => f.area.total );
-	return { key: t.key, rooms: t.rooms, label: t.label, rate: t.rate,
+	return { key: t.key, rooms: t.rooms, label: t.label,
+		// the rates this type is sold at: one figure, or both when its flats
+		// stand on either side of the 80 m2 line
+		rates: [ ...new Set( mine.map( rateFor ) ) ].sort( ( a, b ) => a - b ),
 		area: [ Math.min( ...mine ), Math.max( ...mine ) ], count: mine.length,
 		plan: ph( t.img ) };
 } );
 
 /* the page quotes these rather than carrying its own copies */
 const count = () => ( {
+	// how many flats stand in each band of the rate, for the page's own words
+	bands: { small: FLATS.filter( f => f.area.total <= RATE.v.upTo ).length,
+		large: FLATS.filter( f => f.area.total > RATE.v.upTo ).length },
 	flats: FLATS.length,
 	available: FLATS.filter( f => f.status === 'available' ).length,
 	from: TYPES.map( t => {
@@ -222,12 +232,17 @@ export const STATS = count();
  * a placeholder; the counts above are taken again. FLATS and STATS are
  * changed in place, so whoever imported them is holding the live ones.
  * Returns how many flats it changed - nothing changed, nothing to redraw. */
+/* 2026-12-23: the panel still holds its SEED prices ($800-1000 a metre, not
+ * the sales office's), and they were overriding the owner's rate on every
+ * flat. Until the panel is filled with real prices the page takes only a
+ * flat's STATUS from it and prices by RATE. Turn this on the day it is. */
+const PANEL_PRICES = false;
 export function applyInventory( rows ) {
 	let changed = 0;
 	for ( const r of rows || [] ) {
 		const f = flatByN( r.n );
 		if ( ! f ) continue;
-		const price = Number.isFinite( r.price ) && r.price > 0 ? r.price : f.price;
+		const price = PANEL_PRICES && Number.isFinite( r.price ) && r.price > 0 ? r.price : f.price;
 		const status = r.status || f.status;
 		if ( price !== f.price || status !== f.status ) changed ++;
 		f.price = price; f.status = status; f.ph = false;

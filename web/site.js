@@ -13,7 +13,7 @@
  *  page degrades to a plain site if WebGPU is missing.
  * ===================================================================== */
 
-import { SITE, STATS, FLATS, TYPES, SHOW, ISSUES, flatByN, SHOW_BLOCKS, applyInventory } from './content.js';
+import { SITE, STATS, FLATS, TYPES, SHOW, RATE, ISSUES, flatByN, SHOW_BLOCKS, applyInventory } from './content.js';
 import { loadInventory, sendLead } from './api.js';
 import { applyLang, applyHead, applyTitleFont, startLang, keepLang, pathLang, lang, t, tf }
 	from './i18n.js';
@@ -1647,11 +1647,23 @@ function prices() {
 	// translated, so a switch rebuilds them and must not leave the old set
 	// standing beside the new one
 	box.replaceChildren();
+	/* The rate in words, above the cards: two figures and the one rule that
+	 * picks between them. The owner's, 2026-12-23; built here because the
+	 * numbers are content.js's (RATE), not the markup's. */
+	const R = val( RATE ), band = ( lb, v, n ) =>
+		`<div><span class="tag">${ lb }</span>
+		 <div class="rv-pr" data-ph="1">${ money( v ) }<em>${ t( 'per square metre' ) }</em></div>
+		 <div class="ar">${ tf( '{n} flats', { n } ) }</div></div>`;
+	$( '#rates' ).innerHTML = `<div class="cells cells-2">${
+		band( tf( 'Flats up to {n} m²', { n: R.upTo } ), R.small, STATS.bands.small )
+		+ band( tf( 'Flats over {n} m²', { n: R.upTo } ), R.large, STATS.bands.large ) }</div>
+		<p class="rates-note">${ t( 'The rate is the same on every floor. It depends only on the flat\'s total area, balcony included.' ) }</p>`;
 	for ( const ty of STATS.from ) {
 		const card = el( 'button', 'pcard',
 			`<div class="ty">${ t( ty.label ) }</div>
 			 <div class="pr" data-ph="1"><em>${ t( 'from' ) }</em>${ money( ty.from ) }</div>
 			 <div class="ar">${ ty.area[ 0 ] }–${ ty.area[ 1 ] } m² · ${ tf( '{n} flats', { n: ty.count } ) }</div>
+			 <div class="ar" data-ph="1">${ ty.rates.map( money ).join( ' – ' ) } ${ t( 'per square metre' ) }</div>
 			 <div class="lf${ ty.left ? '' : ' none' }" data-ph="1">${ ty.left
 				? tf( '{n} available now', { n: ty.left } )
 				: t( 'None left — ask about the next release' ) }</div>` );

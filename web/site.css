@@ -1580,6 +1580,14 @@ body:has(#boot.gone) #stage::after, body:has(#booterr:not(:empty)) #stage::after
 .pcard .lf{margin-top:16px; font-size:10.5px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--ok)}
 .pcard .lf.none{color:var(--ink-50)}
 
+.rates{margin-top:clamp(36px,4.5vw,64px)}
+.rates + #pricecards{margin-top:clamp(18px,2vw,28px)}
+.rates .tag{display:block; font-size:10.5px; font-weight:600; letter-spacing:.17em; text-transform:uppercase; color:var(--amber-700); margin-bottom:14px}
+.rates .rv-pr{font-size:clamp(2rem,3.6vw,3.1rem); font-weight:600; letter-spacing:-.03em; line-height:1.05}
+.rates .rv-pr em{font-style:normal; font-size:.34em; font-weight:500; color:var(--ink-50); margin-left:12px; letter-spacing:.08em; text-transform:uppercase}
+.rates .ar{margin-top:10px; font-size:12px; color:var(--ink-70); font-variant-numeric:tabular-nums}
+.rates-note{margin-top:14px; font-size:15px; color:var(--ink-70); max-width:62ch}
+@media (max-width:640px){ .rates .cells-2{grid-template-columns:repeat(2,1fr)} .rates .rv-pr em{display:block; margin:8px 0 0} }
 .pay .tag{display:block; font-size:10.5px; font-weight:600; letter-spacing:.17em; text-transform:uppercase; color:var(--amber-700); margin-bottom:16px}
 .pay h3{font-size:1.05rem; text-transform:uppercase; margin-bottom:12px}
 .pay p{font-size:15px; color:var(--ink-70)}

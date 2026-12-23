@@ -359,6 +359,11 @@ export const KA = {
 	'{n} on the street line · all taken': '{n} ქუჩის მხარეს · ყველა დაკავებულია',
 	'Look inside the ': 'შეიხედეთ — ',
 	'{n} flats': '{n} ბინა',
+	'Flats up to {n} m²': 'ბინები {n} მ²-მდე',
+	'Flats over {n} m²': 'ბინები {n} მ²-ზე მეტი',
+	'per square metre': 'კვადრატულ მეტრზე',
+	'The rate is the same on every floor. It depends only on the flat\'s total area, balcony included.':
+		'ფასი ყველა სართულზე ერთნაირია. ის მხოლოდ ბინის საერთო ფართზეა დამოკიდებული, აივნის ჩათვლით.',
 	'{n} floors': '{n} სართული',
 	'{n} on this floor': '{n} ამ სართულზე',
 	'from {price} · {n} free': '{price}-დან · {n} თავისუფალი',
