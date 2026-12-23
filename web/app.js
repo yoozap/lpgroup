@@ -8,6 +8,7 @@ import {
 	fog, equirectUV, normalize, cameraPosition, max, exp,
 	normalWorld, reflect, cross, step as atLeast,
 	attribute, positionLocal, screenCoordinate,
+	uniformArray, builtin, Loop, positionView, renderGroup,
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -330,6 +331,52 @@ function pinAndReload( what ) {
 	return true;
 }
 const FORCE_GL = __q.get( 'gl' ) === '1' || ! navigator.gpu || ( !! PIN.gl && __q.get( 'gl' ) !== '0' );
+/* A PHONE ON WEBGL 2 THAT LOSES ITS CONTEXT, OR NEVER GETS ONE. Both were
+ * found by taking the context away in the rigs (2026-12-23), and both left a
+ * phone with less than the page it had before it asked for the scene:
+ *
+ *  - a context lost under the running scene (iOS takes them from a tab in the
+ *    background, any phone does when memory runs short) reloaded the page
+ *    ONCE a session (`pinAndReload`) - and the second time did nothing at
+ *    all: the stage stayed `live shown` over a dead canvas, its still already
+ *    taken down, a flat navy panel where the building was. A phone opens on
+ *    the still and starts the scene only when asked, so there is no loop to
+ *    guard against: it is reloaded every time, and comes back on the picture
+ *    with the button under it. An address that starts the scene by itself
+ *    (`?scene=now`, `#flat-..`) does not, for two minutes after a loss
+ *    (index.html's loader reads `lp.lostAt`).
+ *  - a start that threw (no WebGL 2 context, a shader the driver refused, a
+ *    file that did not come) put the navy "could not start" veil, in English
+ *    and with the raw exception, over the whole hero - headline, the way to
+ *    the flats, the entrances - and left the button turning for ever. The
+ *    phone keeps its still and its hero instead, the button gives way to one
+ *    line saying the 3D view is not available here, and site.js is told
+ *    (`lp:failed`) so that what was asked of the scene falls back to the page.
+ *
+ * Only `FORCE_GL && IS_PHONE`: a desk and anything with WebGPU keep the pin
+ * and the veil exactly as they were. `?stillagain=0` is the old behaviour. */
+const PHONE_SAFE = () => FORCE_GL && IS_PHONE && __q.get( 'stillagain' ) !== '0';
+function phoneStillAgain() {
+	if ( ! PHONE_SAFE() ) return false;
+	try { sessionStorage.setItem( 'lp.lostAt', String( Date.now() ) ); } catch ( e ) {}
+	console.warn( 'device: the WebGL context was lost - back to the still' );
+	setTimeout( () => location.reload(), 300 );
+	return true;
+}
+function phoneNo3d() {
+	if ( ! PHONE_SAFE() ) return false;
+	const H = document.documentElement.classList;
+	H.remove( 'scene-boot', 'scene-wait' ); H.add( 'scene-idle', 'scene-off' );
+	const b = document.getElementById( 'go3d' );
+	if ( b && ! document.getElementById( 'no3d' ) ) {
+		const n = document.createElement( 'p' );
+		n.id = 'no3d';
+		n.innerHTML = '<span lang="ka">3D ხედი ამ მოწყობილობაზე მიუწვდომელია.</span><span lang="en">3D view is unavailable on this device.</span>';
+		b.parentNode.insertAdjacentElement( 'afterend', n );
+	}
+	dispatchEvent( new Event( 'lp:failed' ) );
+	return true;
+}
 const DEVICE = { tier: 'full', why: [], backend: '', gpu: '', cores: navigator.hardwareConcurrency || 0,
 	memory: navigator.deviceMemory || 0, rungs: false, mobile: false, pinned: __q.get( 'tier' ) || ( PIN.low ? 'low' : null ) };
 /* A phone or a tablet, beyond the low tier's rungs: its screen is 3x and
@@ -350,6 +397,198 @@ const DEVICE = { tier: 'full', why: [], backend: '', gpu: '', cores: navigator.h
  * (`phoneLow`), and only then is asked for thirty. */
 const PHONE_PR = + ( __q.get( 'phonepr' ) || 1.5 ), PHONE_STEP0 = 5;
 const PHONE_STEADY = __q.get( 'steady' ) !== '0';
+/* A phone with no WebGPU - Chrome on an iPhone, an in-app browser, an older
+ * Android - draws through three's WebGL 2 backend, and there every material
+ * is a program that is generated, compiled and linked on this thread the
+ * first time it is drawn. The scene has about a hundred procedural
+ * materials, each in several variants: measured on the owner's iPhone
+ * (2026-12-22, Chrome, the probe rig) that is 15-26 s to the first frame
+ * and then ONE frame a second on a storey and in a flat, for more than a
+ * minute, while the same phone holds 34-43 once they are all built. So such
+ * a phone is given PLAIN materials: one Lambert surface a material, in that
+ * material's own average colour (web/plain_colours.json, sampled off the
+ * real ones by tools/plain_colours.cjs), which all share a handful of
+ * programs. Shadows, the sun and the grade stay; the plaster's weathering
+ * and the glass's reflections go. `?plain=0|1`. Nothing with WebGPU, and no
+ * desk, is touched. */
+/* ...and "a handful" has to be made true, because it was not: 2026-12-23,
+ * every program of a visit dumped: 152 linked (198 shader stages, 211 graphs
+ * generated) for these hundred flat colours, 40 / 77 / 58 after this. Three things multiplied them, and none of
+ * them was the shape of the shader:
+ *   - the colour was a NODE (`uniform()`), and a node is told apart by its
+ *     id: a hundred colours were a hundred graphs, each generated on its own;
+ *   - a material with a colour node is given its own shadow material by the
+ *     renderer (its alpha might cut the shadow), so the sun's map had one
+ *     program a material as well - 65 of them, all drawing the same depth;
+ *   - the storey's cut (`xray`) and the floor view's drawing are written into
+ *     each material with fresh nodes, so two walls that do exactly the same
+ *     arithmetic never shared it.
+ * So here the colour is the material's own `color` and `emissive` - which the
+ * renderer reads per OBJECT, out of one program for every material of the
+ * same shape - the cut is handed on as ONE node per kind of cut
+ * (`plainShare`), the drawing is built once a class (levels.js
+ * `patchDrawing`'s third argument), and the shadow pass is told these
+ * surfaces are opaque (`plainShadows`). The picture is the same picture. */
+const plainSet = new WeakSet();
+/* ...whose copies stay what they are: a node material's `copy` carries its
+ * nodes across, and the colour is no longer one of them. */
+class PlainMaterial extends THREE.MeshLambertNodeMaterial {
+	constructor() { super(); plainSet.add( this ); }
+	copy( source ) {
+		super.copy( source );
+		if ( source.color && source.emissive ) { this.color.copy( source.color ); this.emissive.copy( source.emissive ); }
+		return this;
+	}
+}
+/* Two graphs that do the same arithmetic on the same inputs, as one: the
+ * signature is the node's class, its plain values and its children's
+ * signatures; anything that holds a value of its own (a uniform, a texture)
+ * is only ever equal to itself. */
+const _plainSig = new Map(), _plainCanon = new Map();
+function plainSig( n ) {
+	if ( _plainSig.has( n ) ) return _plainSig.get( n );
+	_plainSig.set( n, '#' + n.id );            // a cycle is itself
+	let s = ( n.constructor && n.constructor.type || n.type || '?' ) + '(', own = false;
+	for ( const k of Object.getOwnPropertyNames( n ) ) {
+		if ( k[ 0 ] === '_' || k === 'id' || k === 'uuid' || k === 'version' || k === 'name' ) continue;
+		const v = n[ k ];
+		if ( v === null || v === undefined || typeof v === 'function' ) continue;
+		if ( typeof v !== 'object' ) { s += k + '=' + v + ','; continue; }
+		if ( v.isNode ) { s += k + ':' + plainSig( v ) + ','; continue; }
+		if ( Array.isArray( v ) && v.every( x => x && x.isNode ) ) { s += k + ':[' + v.map( plainSig ).join( ',' ) + '],'; continue; }
+		if ( n.isConstNode && k === 'value' && typeof v.toArray === 'function' ) { s += 'value=' + v.toArray().join( '/' ) + ','; continue; }
+		own = true;
+	}
+	s += ')' + ( own || ( n.isInputNode && ! n.isConstNode ) ? '#' + n.id : '' );
+	_plainSig.set( n, s );
+	return s;
+}
+function plainShare( n ) {
+	if ( ! n || ! n.isNode ) return n;
+	const k = plainSig( n );
+	if ( ! _plainCanon.has( k ) ) _plainCanon.set( k, n );
+	return _plainCanon.get( k );
+}
+function plainMaterials( M, T ) {
+	const lin = ( hex, k = 1 ) => { const c = new THREE.Color( hex ); return c.multiplyScalar( k ); };
+	const GLASS = { glass_window: '#46525f', glass_blind: '#565b5e', glass_slot: '#2f3840', glass_shop: '#3b3a36',
+		glass_lit: '#b89a66', car_glass: '#2a3138', int_glass: '#cfdde6' };
+	let n = 0;
+	for ( const name of Object.keys( M ) ) {
+		const m = M[ name ];
+		if ( ! m || ! m.isNodeMaterial || m.isMeshBasicNodeMaterial || ! m.lights ) continue;
+		const hex = GLASS[ name ] || T[ name ];
+		if ( ! hex ) continue;
+		const p = PLAIN_SHARE ? new PlainMaterial() : new THREE.MeshLambertNodeMaterial();
+		p.name = m.name || name;
+		const glow = /^neon_/.test( name ) ? 1.6 : name === 'glass_lit' ? 0.9 : /^(int_|lift_)/.test( name ) ? 0.38 : /^glass_/.test( name ) ? 0.12 : 0;
+		if ( PLAIN_SHARE ) { p.color.copy( lin( hex ) ); p.emissive.copy( lin( hex, glow ) ); }
+		else { p.colorNode = uniform( lin( hex ) ); p.emissiveNode = uniform( lin( hex, glow ) ); }
+		p.side = m.side; p.transparent = m.transparent; p.opacity = m.opacity; p.alphaTest = m.alphaTest;
+		p.depthWrite = m.depthWrite; p.depthTest = m.depthTest; p.visible = m.visible;
+		p.polygonOffset = m.polygonOffset; p.polygonOffsetFactor = m.polygonOffsetFactor; p.polygonOffsetUnits = m.polygonOffsetUnits;
+		if ( name === 'int_glass' ) { p.transparent = true; p.opacity = 0.22; p.depthWrite = false; }
+		else if ( m.opacityNode ) p.opacityNode = PLAIN_SHARE ? plainShare( m.opacityNode ) : m.opacityNode;
+		// what the drawing's patch reads off a standard material (`patchDrawing`)
+		p.roughness = 1; p.metalness = 0;
+		p.userData = m.userData;
+		M[ name ] = p; n ++;
+	}
+	console.info( 'plain materials: ' + n + ( PLAIN_SHARE ? ', ' + _plainCanon.size + ' cuts' : '' ) );
+}
+/* The renderer builds a shadow material for every material that has a colour
+ * node - its alpha may cut the shadow. A plain surface's alpha is one, so it
+ * casts through the light's own material and the sun's map is a few programs
+ * instead of one a material. (`_getShadowNodes` is three's, r186.) */
+/* A render object's key begins with a walk over every property of its
+ * material - some eighty, each through a regex - and three does that walk for
+ * EVERY object, though all the objects of one material get the same answer.
+ * A storey stepping into the walk is several hundred first draws: 0.4 s of
+ * nothing but this at 4x throttle, about a second on the owner's phone
+ * (profiled 2026-12-23). So the material's part is worked out once a
+ * (material, version) - by three's own routine, on a stand-in object - and
+ * the object's part (clipping, geometry, instancing, context, shadow) is
+ * added as three adds it. The key is a different number from three's and
+ * says the same things. WebGL phones only; `?keymemo=0`. (r186.) */
+function plainKeyMemo( renderer ) {
+	const R = renderer._objects;
+	if ( ! R || typeof R.createRenderObject !== 'function' ) return;
+	const make = R.createRenderObject;
+	let done = false;
+	const memo = new WeakMap();
+	const hash = ( str, h ) => { for ( let i = 0; i < str.length; i ++ ) h = ( Math.imul( h, 31 ) + str.charCodeAt( i ) ) | 0; return h; };
+	R.createRenderObject = function ( ...a ) {
+		const ro = make.apply( this, a );
+		if ( ! done ) {
+			done = true;
+			const proto = Object.getPrototypeOf( ro ), orig = proto.getMaterialCacheKey;
+			if ( typeof orig === 'function' && typeof proto.getGeometryCacheKey === 'function' ) {
+				proto.getMaterialCacheKey = function () {
+					const m = this.material, o = this.object;
+					if ( o.skeleton || o.isBatchedMesh || o.morphTargetInfluences ) return orig.call( this );
+					let e = memo.get( m );
+					if ( ! e || e.v !== m.version ) {
+						const k = orig.call( { object: { receiveShadow: false }, material: m, renderer: this.renderer,
+							clippingContextCacheKey: '', context: { id: 0 }, getGeometryCacheKey: () => '' } );
+						memo.set( m, e = { v: m.version, k } );
+					}
+					let t = this.clippingContextCacheKey + ',';
+					if ( o.geometry ) t += this.getGeometryCacheKey();
+					if ( o.isInstancedMesh || o.count > 1 ) t += o.uuid + ',';
+					t += this.context.id + ',' + o.receiveShadow + ',';
+					return hash( t, e.k | 0 );
+				};
+			}
+		}
+		return ro;
+	};
+}
+function plainShadows( renderer ) {
+	const was = renderer._getShadowNodes;
+	if ( typeof was !== 'function' ) return;
+	const none = { colorNode: null, depthNode: null, positionNode: null };
+	renderer._getShadowNodes = function ( material ) {
+		return plainSet.has( material ) ? none : was.call( this, material );
+	};
+}
+/* ...and the storey's clipping plane. three writes the plane's uniform block
+ * into the shader under the id of a node it makes afresh for every build
+ * (`NodeBuffer_136257`), so two builds that came out letter for letter the
+ * same were still two shaders and two programs - one for each kind of
+ * geometry under each clipping group, in the sun's map as well. Named for
+ * what it is (how many planes), the text is the same text and the backend,
+ * which keys a shader on its text, links it once. */
+function plainClipNames( renderer ) {
+	const backend = renderer.backend, make = backend && backend.createNodeBuilder;
+	if ( typeof make !== 'function' ) return;
+	backend.createNodeBuilder = function ( object, r ) {
+		const b = make.call( this, object, r ), get = b.getUniformFromNode;
+		if ( typeof get !== 'function' || typeof b.getSharedDataFromNode !== 'function' ) return b;
+		b.getUniformFromNode = function ( node, type, stage, name ) {
+			const u = get.call( this, node, type, stage, name );
+			const cc = this.clippingContext;
+			if ( type === 'buffer' && cc && node.array && ( node.array === cc.unionPlanes || node.array === cc.intersectionPlanes ) ) {
+				const tag = ( node.array === cc.unionPlanes ? 'U' : 'I' ) + node.array.length;
+				const shared = this.getSharedDataFromNode( node );
+				u.name = 'clipPlanes' + tag;
+				node.name = 'NodeBuffer_clip' + tag;
+				if ( shared && shared.buffer ) shared.buffer.name = node.name;
+			}
+			return u;
+		};
+		/* A linked program maps its uniform blocks and samplers by their
+		 * PLACE in the first object's list, and every later object binds by
+		 * place too: two builds may only share a program if their lists run
+		 * in the same order, which the builder does not promise (it is the
+		 * order the nodes happened to be reached in). By name, it is. */
+		const group = b._getBindGroup;
+		if ( typeof group === 'function' ) b._getBindGroup = function ( groupName, bindings ) {
+			bindings.sort( ( x, y ) => ( x.name < y.name ? - 1 : x.name > y.name ? 1 : 0 ) );
+			return group.call( this, groupName, bindings );
+		};
+		return b;
+	};
+}
 let phoneLow = false;
 const phoneSteady = () => PHONE_STEADY && DEVICE.mobile && DEVICE.lite;
 const PHONE_PREWARM_MS = 4000;       // the storeys start warming this long after the street is up
@@ -358,6 +597,71 @@ const PHONE_PREWARM_MS = 4000;       // the storeys start warming this long afte
 const IS_PHONE = DEVICE.pinned !== 'full' && ( __q.get( 'phone' ) === '1' || /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent )
 	|| ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
 	|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 ) );
+// (the comment on PLAIN is above, by `plainMaterials`)
+const PLAIN = __q.has( 'plain' ) ? __q.get( 'plain' ) === '1' : ( FORCE_GL && IS_PHONE );
+// `?share=0`: PLAIN as it was first written, a colour node a material
+const PLAIN_SHARE = PLAIN && __q.get( 'share' ) !== '0';
+const plainTable = PLAIN ? fetch( './plain_colours.json' ).then( r => r.json() ).catch( () => ( {} ) ) : null;
+/* ...and a PLAIN frame is never kept as this window's still (`openShow`).
+ * The still is the first thing a phone shows, and it opens on it every visit:
+ * kept off this canvas, the second visit opened on the plain picture - flat
+ * colour, the balconies' white frames gone - in place of the shipped one
+ * (seen in the rig, 2026-12-23). One that an earlier visit kept is dropped. */
+if ( PLAIN ) try {
+	if ( localStorage.getItem( 'lp:poster:2' ) ) { localStorage.removeItem( 'lp:poster:2' ); stage.style.backgroundImage = ''; }
+} catch ( e ) {}
+/* ...and what PLAIN could not share, it now can. Measured on that path
+ * (2026-12-23, every `shaderSource` the page makes logged): 47 distinct
+ * fragment shaders and 147 distinct VERTEX shaders - of one Lambert material.
+ * The vertex shaders were the same text but for one name. Everything under a
+ * clipping group (the tower, the storey cut, every interior) is clipped in the
+ * vertex stage, and three's ClippingNode makes a new uniform array for the
+ * planes EACH TIME A MATERIAL IS BUILT; the GLSL builder names a buffer after
+ * its node's id (`NodeBuffer_170650`), so no two materials under a cut ever
+ * produced the same vertex text, and WebGL's pipeline key is nothing but the
+ * two texts: a program compiled and linked for every one of them, on a phone,
+ * at 50-100 ms each. The planes of one clipping context are ONE array object
+ * for the life of the page (`ClippingContext.unionPlanes`), so the node is
+ * kept by that array: every material under the same cut reads the same
+ * buffer under the same name, the text repeats, and three's own cache hands
+ * back the program it already has. The node sits in the render group and is
+ * written once a render, as before - what is drawn is the same to the bit.
+ * WebGL 2 phones only; `?clipshare=0|1`. */
+/* What a WebGL 2 phone waits for between the tap and the picture, timed the
+ * same day (4x CPU throttle; the phone itself took 12-14 s): the street was
+ * ready at 3.8 s and SHOWN at 7.2. The 3.4 s between were three courtesies
+ * to a frame nobody could see - the canvas stays under the still until the
+ * neighbourhood is in (`openHold`): the small street materials brought in
+ * one every two frames (1.7 s; `LATE_STREET` was written when the veil lifted
+ * on the street alone), then the neighbourhood parsed, welded and gathered
+ * the same way (1.6 s), each with the sun map redrawn twice, then half a
+ * second of standing still so the ladder could reach a density this phone's
+ * frame does not change to. So here the opening is ONE piece: the
+ * neighbourhood is parsed beside the street, welded in before the warm
+ * frame, and that frame builds every program of the opening side by side and
+ * draws the sun map once. A neighbourhood that has not arrived by then
+ * (`HOOD_EARLY_WAIT`) comes in afterwards as it always did.
+ * `?oneopen=0|1`. */
+const ONE_OPEN = __q.has( 'oneopen' ) ? __q.get( 'oneopen' ) === '1' : ( FORCE_GL && IS_PHONE );
+const HOOD_EARLY_WAIT = 2500;
+const ONE_OPEN_PREWARM_MS = + ( __q.get( 'prewarmms' ) || 1200 );
+const CLIP_SHARE = __q.has( 'clipshare' ) ? __q.get( 'clipshare' ) === '1' : ( FORCE_GL && IS_PHONE );
+if ( CLIP_SHARE && THREE.ClippingNode ) {
+	const kept = new WeakMap();
+	THREE.ClippingNode.prototype.setupHardwareClipping = function ( unionPlanes, builder ) {
+		const n = unionPlanes.length;
+		builder.enableHardwareClipping( n );
+		return Fn( () => {
+			let planes = kept.get( unionPlanes );
+			if ( ! planes ) kept.set( unionPlanes, planes = uniformArray( unionPlanes ).setGroup( renderGroup ) );
+			const out = builtin( builder.getClipDistance() );
+			Loop( n, ( { i } ) => {
+				const plane = planes.element( i );
+				out.element( i ).assign( positionView.dot( plane.xyz ).sub( plane.w ).negate() );
+			} );
+		} )();
+	};
+}
 /* When a finger last moved the page. A phone's first act is to scroll, and
  * the scene's start is seconds of main thread in long pieces (the model's
  * parse, the weld, the shaders' text): whichever piece began under the finger
@@ -792,7 +1096,9 @@ const stillPick = () => {
 	if ( ssMoves < SS_MOVES && Math.abs( s - ssHeld ) > SS_BAND * ssHeld ) { ssHeld = s; ssMoves ++; }
 	return ssHeld;
 };
-const currentPR = () => basePR * ( phoneSteady() ? ( phoneLow ? 0.75 : 1 ) : ADAPT
+/* (a phone's `prebuild` draws its frames for nobody, and `?prebuildpr=0.25` draws them small - a program is the same program at
+ * any size. Off by default: on a desk it measured nothing either way, and it has yet to be timed on a phone, where it should count) */
+const currentPR = () => prebuilding ? basePR * PREBUILD_PR : basePR * ( phoneSteady() ? ( phoneLow ? 0.75 : 1 ) : ADAPT
 	? ( stillNow() && stillFrames >= STILL_DWELL ? stillPick() : STEPS[ prStep ] )
 	: ( fullRes ? 1 : MOVE_SCALE ) );
 
@@ -1094,6 +1400,7 @@ init().catch( ( e ) => {
 	// a WebGPU start that threw (not a file that did not come): WebGL 2, once
 	const net = e instanceof TypeError && /fetch|network|load/i.test( String( e.message ) );
 	if ( ! net && ! FORCE_GL && pinAndReload( 'gl' ) ) { bootmsg.textContent = 'trying WebGL 2'; return; }
+	if ( phoneNo3d() ) return;
 	bootmsg.textContent = 'could not start';
 	booterr.innerHTML = ( navigator.gpu ? '' :
 		'This page needs <b>WebGPU</b> or <b>WebGL&nbsp;2</b>, and this browser gave it neither. Try a current Chrome, Edge or Safari.<br><br>' )
@@ -1112,6 +1419,7 @@ async function init() {
 	const TRACK_TS = new URLSearchParams( location.search ).get( 'ts' ) === '1';
 	renderer = new THREE.WebGPURenderer( { antialias: false, alpha: false,
 		trackTimestamp: TRACK_TS, forceWebGL: FORCE_GL } );
+	if ( PLAIN_SHARE ) plainShadows( renderer );
 	/* MEASUREMENT ONLY: ?nolight=1 turns the renderer's scene lighting off, so
 	 * every material's shader is built without its lighting chain. The picture
 	 * is wrong - that is not the point - it prices what the lighting costs in
@@ -1127,6 +1435,7 @@ async function init() {
 		renderer.onDeviceLost = function ( info ) {
 			lost.call( this, info );
 			if ( info && info.reason === 'destroyed' ) return;
+			if ( phoneStillAgain() ) return;
 			pinAndReload( DEVICE.tier === 'low' && DEVICE.backend === 'webgpu' ? 'gl' : 'low' );
 		};
 	}
@@ -1135,7 +1444,7 @@ async function init() {
 	renderer.setPixelRatio( Math.min( devicePixelRatio, 2 ) );
 	renderer.toneMapping = THREE.AgXToneMapping;
 	renderer.toneMappingExposure = 0.97;
-	renderer.shadowMap.enabled = true;
+	renderer.shadowMap.enabled = __q.get( 'noshadow' ) !== '1';
 	renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 	renderer.library.addLight( SunLightNode, SunLight );
 	frameEl.insertBefore( renderer.domElement, frameEl.firstChild );
@@ -1144,6 +1453,8 @@ async function init() {
 	/* three falls back by itself too, when there is a `navigator.gpu` and no
 	 * adapter behind it - ask the backend what it turned out to be. */
 	DEVICE.backend = renderer.backend.isWebGLBackend ? 'webgl2' : 'webgpu';
+	if ( PLAIN_SHARE && renderer.backend.isWebGLBackend ) plainClipNames( renderer );
+	if ( FORCE_GL && IS_PHONE && __q.get( 'keymemo' ) !== '0' ) try { plainKeyMemo( renderer ); } catch ( e ) {}
 	try {
 		const dv = renderer.backend.device, gl = renderer.backend.gl;
 		const lim = dv ? dv.limits.maxTextureDimension2D : gl ? gl.getParameter( gl.MAX_TEXTURE_SIZE ) : 0;
@@ -1208,8 +1519,15 @@ async function init() {
 	}
 	scene.backgroundIntensity = 1.0;
 	const skyRT = skyEquirect( THREE, renderer, skyLight, 1024, 512 );
-	const pmrem = new THREE.PMREMGenerator( renderer );
-	scene.environment = pmrem.fromEquirectangular( skyRT.texture ).texture;
+	/* ...except on a WebGL 2 phone, where nothing reads it: every lit surface
+	 * there is a PLAIN Lambert one, and the shaders that path generates were
+	 * dumped and searched - not one samples the environment. The prefilter is
+	 * two programs and some sixty small passes drawn for nobody, before the
+	 * picture. `?pmrem=1` builds it there all the same. */
+	if ( ! ( PLAIN && FORCE_GL && IS_PHONE ) || __q.get( 'pmrem' ) === '1' ) {
+		const pmrem = new THREE.PMREMGenerator( renderer );
+		scene.environment = pmrem.fromEquirectangular( skyRT.texture ).texture;
+	}
 	scene.environmentIntensity = 1.45;
 	const skyTex = skyRT.texture;
 
@@ -1279,6 +1597,8 @@ async function init() {
 	const loader = new GLTFLoader().setDRACOLoader( draco );
 	// the show flat is a second file through the same loader - see `loadFlat`
 	glbDraco = draco; glbLoader = loader;
+	// the neighbourhood is decoded beside the street, not after it: see `ONE_OPEN`
+	if ( ONE_OPEN && GLB_SPLIT && HOOD !== 'old' && EMBED ) hoodParseStart();
 	// the street's maps and the meta travel beside the model, not after it
 	maps = makeMaps();
 	const streetMaps = loadMapSet( false );
@@ -1328,8 +1648,10 @@ async function init() {
 	maps.sky = skyTex;
 	const { materials, XRAY } = buildMaterials( THREE, { sunDir: SUN_DIR, sunColor: SUN_COLOR, maps,
 		flat: meta && meta.flat } );
+	if ( PLAIN ) plainMaterials( materials, await plainTable );
 	xray = XRAY;
 	sceneMaterials = materials;          // ...and the flat, when it lands
+	window.__mats = materials;           // for the rigs (tools/plain_colours.cjs samples each one's albedo)
 	// the furniture keeps its own glTF materials, so it is the only thing
 	// here whose textures nobody had set up: do that before they are used
 	console.info( 'textures sharpened to anisotropy ' + maxAniso() + ':',
@@ -1345,6 +1667,17 @@ async function init() {
 	planSetupFrame();
 	planSetupMaterials();
 	buildPlanOverlay();
+
+	if ( ONE_OPEN && hoodParse && PIPES ) {
+		const P = await Promise.race( [ hoodParse, new Promise( ( r ) => setTimeout( r, HOOD_EARLY_WAIT, null ) ) ] );
+		if ( P && ! hoodFolded ) {
+			await scrollRest();
+			const tW = performance.now();
+			hoodWeld( P.gltf );
+			console.info( 'neighbourhood: in before the first frame, ' + Math.round( P.tParsed - P.t0 ) + ' ms to arrive and parse, '
+				+ Math.round( performance.now() - tW ) + ' ms to weld' );
+		}
+	}
 
 	// ------------------------------------------------------------- post
 	const lateStreet = streetLateHide();
@@ -1388,7 +1721,7 @@ async function init() {
 	wireUI();
 	if ( EMBED ) initEmbed();
 	resize();
-	addEventListener( 'resize', resize );
+	addEventListener( 'resize', LAZY_RESIZE ? resizeSoon : resize );
 	// coming back to the tab: the canvas may have been dropped while it was
 	// hidden, and nothing else would ask for the frame that redraws it
 	addEventListener( 'visibilitychange', () => { if ( ! document.hidden ) invalidate(); } );
@@ -1399,6 +1732,13 @@ async function init() {
 	setScene( 1, false );
 	await warmUp();
 	if ( DEV ) initDev();
+	/* A WebGL 2 phone builds the storeys, a flat and the walk HERE, behind
+	 * the tap's spinner, and only then says it is ready: see `prebuild`. */
+	let lateStreetBrought = false;
+	if ( PREBUILD ) {
+		try { await prebuild( lateStreet ); lateStreetBrought = true; }
+		catch ( e ) { console.warn( 'prebuild did not finish:', e ); prebuilding = false; }
+	}
 	step( 100, 'ready' );
 	boot.classList.add( 'gone' );
 	/* The page has been showing a still of the hero (site.css `#stage`);
@@ -1431,7 +1771,7 @@ async function init() {
 		else if ( m ) setTimeout( () => lvOpenFlat( m[ 1 ] ), 400 );
 	}
 	announce( 'ready' );
-	streetLateBring( lateStreet );
+	if ( ! lateStreetBrought ) streetLateBring( lateStreet );
 	loadHood();
 	// Everything Scene 2 needs - the show flat's maps and its pipelines - is
 	// fetched and compiled in the background once the street is up.
@@ -1508,7 +1848,13 @@ async function init() {
 					if ( performance.now() - lastScrollAt < 1500 || scrollY > innerHeight * 0.6 || document.hidden ) return setTimeout( quiet, 500 );
 					lvPrewarm();
 				};
-				setTimeout( quiet, PHONE_PREWARM_MS );
+				/* (where the opening is one piece the picture is up 2-3 s sooner,
+				 * and four seconds from here would be four seconds of a picture
+				 * whose storeys are not ready to be tapped - opened in that
+				 * window, a flat built its furniture inside one 1.5-2.6 s frame.
+				 * So there it starts as the fade ends, which is no earlier
+				 * against the picture than it was.) */
+				setTimeout( quiet, ONE_OPEN ? ONE_OPEN_PREWARM_MS : PHONE_PREWARM_MS );
 			}
 		}
 	}
@@ -1580,6 +1926,133 @@ const WARM2_AFTER = + ( new URLSearchParams( location.search ).get( 'warm2after'
  * kept as the knob that shows why. */
 const WARM2_IN = __q.get( 'warm2in' ) || 'after';
 let flatWarmedInBoot = false;
+
+/* ------------------------------------------- a phone's shaders, up front
+ * On a WebGL 2 phone a pipeline is a GLSL program, compiled and linked by
+ * the browser the first time it is drawn, and a phone does that an order of
+ * magnitude slower than a desk: measured on an iPhone, opening a storey was
+ * 7-15 fps with frames of 1.0-1.3 s, a flat 0.3-1.3 s, the walk up to 1.7 s -
+ * each of them the programs of that view being built under the visitor's
+ * finger (owner, 2026-12-23: "it is very laggy").
+ *
+ * A phone opens on the still and starts the scene on a tap, with a spinner
+ * turning. So everything is built THERE, before the scene says it is ready:
+ * the late street and the neighbourhood, a storey with its cores and its
+ * furniture - in the frame, hidden inside the building, the way the street's
+ * own warm does it (`lvWarmLive`) - and then each state those are drawn in
+ * that the street never shows: the floor view's cut, the sun's map with the
+ * furniture casting, the room's own shadow fit, the walk's whole storeys,
+ * its clear panes, its doors and cars. Every one of them is DRAWN once into
+ * the real target, a lot at a time with frames between, the frame loop
+ * running the whole while - so the spinner turns and no task is long enough
+ * for the browser to give the tab up - and the programs are linked side by
+ * side where the browser can (`pipesGather`; the GL backend polls
+ * KHR_parallel_shader_compile). The canvas is under the still throughout.
+ *
+ * The price is a longer spinner; what it buys is that opening a storey, a
+ * flat and the walk afterwards build nothing. Only where the gain is real:
+ * the WebGL 2 phone path. `?prebuild=0` / `?prebuild=1` for the A/B, and
+ * PREBUILD_MAX is the longest it may hold the scene back. */
+const PREBUILD = EMBED && FLAT_GONE && ( __q.has( 'prebuild' ) ? __q.get( 'prebuild' ) === '1' : ( FORCE_GL && IS_PHONE ) );
+const PREBUILD_MAX = + ( __q.get( 'prebuildmax' ) || 40000 );
+/* Meshes shown per frame while it runs: nobody is watching these frames, so
+ * the lots are bigger than the street's (one or two), but each mesh is still
+ * a shader written on the main thread and a task has to stay short. */
+const PREBUILD_LOT = + ( __q.get( 'prebuildlot' ) || 3 );
+const PREBUILD_PR = + ( __q.get( 'prebuildpr' ) || 1 );
+let prebuilding = false, prebuilt = false;
+async function prebuild( lateStreet ) {
+	const t0 = performance.now(), T = [], tick = ( what ) => T.push( what + ' ' + Math.round( performance.now() - t0 ) );
+	const progs = () => ( renderer.info.memory && renderer.info.memory.programs ) || 0;
+	const p0 = progs(), f0 = __perf.rendered || 0;
+	let whole = false;
+	prebuilding = true;
+	warming = true;                       // none of this is evidence about the hero: see `warming`
+	/* The canvas is under the still and must not be the thing a finger
+	 * finds: a tap on a storey now belongs to the page, which keeps it and
+	 * plays it again when the scene says it is ready (index.html). */
+	const canvas = renderer.domElement, touchWas = canvas.style.pointerEvents;
+	canvas.style.pointerEvents = 'none';
+	renderer.setAnimationLoop( frame );
+	invalidate( 4 );
+	const drawn = async ( n ) => {
+		const r0 = __perf.rendered || 0;
+		for ( let i = 0; i < 240 && ( __perf.rendered || 0 ) < r0 + n; i ++ ) { invalidate( 2 ); await nextFrame(); }
+	};
+	const job = ( async () => {
+		/* One line, in this order: the late street, the neighbourhood, then
+		 * the storeys - whose bytes are fetched and parsed meanwhile. The
+		 * neighbourhood joins the line here (on a desk it gathers on its own),
+		 * so no two of them ever hold the gatherer at once. */
+		streetLateBring( lateStreet );
+		const hood = lvWarm = lvWarm.then( () => loadHood() ).catch( () => {} );
+		const storey = lvPrewarm();
+		// ...the ground floor's hall, which every street door opens on, and the walk's engine
+		const hall = lvPart( 'L00' ).then( ( P ) => lvFurn( P ), () => null );
+		bwEngine().catch( () => {} );
+		await hood;
+		tick( 'street and hood' );
+		await storey;
+		tick( 'storey' );
+		await hall;
+		await lvWarm;
+		tick( 'hall' );
+		/* The walk's own glass: a storey being walked has its mirror panes
+		 * swapped for clear ones and its loggia glass drawn storey by storey
+		 * (`lgSplit`). Shown once, as for a body standing on the sixth. */
+		while ( pipeJobs ) await nextFrame();
+		if ( ! prebuilding ) return;          // given up on: the page is on the glass by now
+		pipesGather();
+		lgSplit( new Set( [ 'L06' ] ) );
+		shadowDirty();
+		await drawn( 3 );
+		await pipesSettled();
+		await drawn( 1 );
+		lgSplit( null );
+		shadowDirty();
+		tick( 'panes' );
+		whole = true;
+	} )();
+	try {
+		await Promise.race( [ job, new Promise( ( r ) => setTimeout( r, PREBUILD_MAX ) ) ] );
+	} finally {
+		prebuilding = false;
+		canvas.style.pointerEvents = touchWas;
+		prebuilt = whole;
+		if ( whole ) pipesPin();
+		invalidate( 4 );
+		console.info( 'prebuild: ' + ( progs() - p0 ) + ' shader stages in ' + Math.round( performance.now() - t0 ) + ' ms and ' + ( ( __perf.rendered || 0 ) - f0 ) + ' frames (' + T.join( ', ' ) + ')' + ( whole ? '' : ' - given up on, the rest is built as it is met' ) );
+	}
+}
+/* ...and what it built is KEPT. three.js counts the users of every program,
+ * pipeline and built shader and lets one go with its last user - and a storey
+ * put out of memory (`lvEvict`) is the last user of whatever only it and its
+ * furniture drew, so the next storey built them again in front of the visitor
+ * (measured: back from a walk, opening L01 linked 27 programs the sixth had
+ * already linked). Each is given one user that never leaves. A few hundred
+ * small programs and their shader text; the storeys' geometry still goes. */
+const pipesPinned = new WeakSet();
+function pipesPin() {
+	const P = renderer._pipelines, N = renderer._nodes;
+	const pin = ( it ) => { if ( it && typeof it.usedTimes === 'number' && ! pipesPinned.has( it ) ) { pipesPinned.add( it ); it.usedTimes ++; } };
+	try {
+		if ( P && P.caches ) for ( const it of P.caches.values() ) pin( it );
+		if ( P && P.programs ) for ( const k of [ 'vertex', 'fragment' ] ) if ( P.programs[ k ] ) for ( const it of P.programs[ k ].values() ) pin( it );
+		if ( N && N.nodeBuilderCache ) for ( const it of N.nodeBuilderCache.values() ) pin( it );
+	} catch ( e ) { /* a three.js laid out otherwise: nothing is pinned, nothing breaks */ }
+}
+/* After the prebuild the gatherer stays ON (`pipesGather`): a program nobody
+ * foresaw - a material only the offices have, say - is then linked beside the
+ * frames instead of inside one, and its object turns up when it stands, where
+ * the alternative on a phone is the picture frozen for the length of a link. */
+let pipesKeeping = false;
+function pipesKeep() {
+	if ( ! pipeJobs ) pipesGather();
+	if ( ! pipeJobs.length || pipesKeeping ) return;
+	pipesKeeping = true;
+	const done = () => { pipesKeeping = false; pipesPin(); shadowDirty(); invalidate( 4 ); };
+	pipesSettled().then( done, done );
+}
 
 async function warmUp() {
 	const t0 = performance.now();
@@ -2123,7 +2596,8 @@ function streetLateHide() {
 	 * pipelines and 8 s of the driver compiling them, measured on the live
 	 * site, where a refresh with them cached is 0.6 s. The trees and the
 	 * small things land a moment after the veil there as well. */
-	const on = __q.has( 'late' ) ? __q.get( 'late' ) === '1' : true;
+	// (a WebGL 2 phone's opening is one piece: see `ONE_OPEN`)
+	const on = __q.has( 'late' ) ? __q.get( 'late' ) === '1' : ! ONE_OPEN;
 	if ( ! on || ! PIPES || ! EMBED ) return null;
 	const lots = new Map();
 	const seen = ( o ) => { for ( let p = o; p; p = p.parent ) if ( ! p.visible ) return false; return true; };
@@ -2147,6 +2621,8 @@ function streetLateBring( lots ) {
 			// a storey is being waited for: it goes first, the rest of these after it
 			if ( lvUrgent() ) { rest = new Map( all.slice( i ) ); break; }
 			for ( const o of all[ i ][ 1 ] ) o.visible = true;
+			// behind a phone's spinner (`prebuild`) nobody sees these frames: a few materials to each
+			if ( prebuilding && ( i + 1 ) % PREBUILD_LOT && i + 1 < all.length ) continue;
 			invalidate( 2 );
 			await nextFrame(); await nextFrame();
 		}
@@ -2519,7 +2995,7 @@ function lgSplit( hide ) {
 		lgGlass.set( lv, ms );
 		const src = wnSrc.get( lv ), base = sceneMaterials && sceneMaterials.int_glass;
 		if ( src && src.length && base ) {
-			if ( ! wnMat ) { wnMat = base.clone(); wnMat.name = 'int_glass'; }
+			if ( ! wnMat ) { wnMat = base.clone(); wnMat.name = 'int_glass'; if ( PLAIN_SHARE && wnMat.emissive && wnMat.emissive.setScalar ) wnMat.emissive.setScalar( 0 ); }
 			let g = null;
 			try { g = BufferGeometryUtils.mergeGeometries( src, false ); } catch ( e ) { g = null; }
 			if ( g ) {
@@ -3949,6 +4425,7 @@ const lvUnit = ( k ) => { const L = lvLevel( lvOpen ); return ( L && k > 0 && L.
  * the floor view's drawing can never reach the street: the lift cars are
  * `metal_dark`, which the street's poles are made of too. A copy shares the
  * whole node graph, so it IS the same surface until the drawing turns. */
+const lvPlainShared = new Map();   // the drawing's graphs, one a class (PLAIN)
 function lvMat( name ) {
 	if ( lvMats.has( name ) ) return lvMats.get( name );
 	const base = sceneMaterials && sceneMaterials[ name ];
@@ -3956,7 +4433,8 @@ function lvMat( name ) {
 	if ( base ) {
 		m = base.clone();
 		m.name = name;
-		if ( PLAN2D ) LVL.patchDrawing( m, { ink: PLAN_INK, amber: PLAN_AMBER, lit: PLAN_LIT, gain: PLAN_GAIN } );
+		const plain = PLAIN_SHARE && plainSet.has( m );
+		if ( PLAN2D ) LVL.patchDrawing( m, { ink: PLAN_INK, amber: PLAN_AMBER, lit: PLAN_LIT, gain: PLAN_GAIN }, plain ? lvPlainShared : null );
 	}
 	lvMats.set( name, m );
 	return m;
@@ -4139,12 +4617,18 @@ function lvCompile( P ) {
 		let capWas = false;
 		return lvWarmWalk( P, () => { if ( P.cap && walk ) { capWas = P.cap.visible; P.cap.visible = false; } P.group.visible = true;
 				// behind the street, a mesh a frame; all of them were visible, and stay so
-				if ( ! walk ) return lvLots( P.group.children.filter( o => o.isMesh && o.visible ), 1 ); },
+				if ( ! walk ) return lvLots( P.group.children.filter( o => o.isMesh && o.visible ), prebuilding ? PREBUILD_LOT : 1 ); },
 			() => { if ( P.state !== 'in' ) P.group.visible = false; if ( P.cap && walk ) P.cap.visible = capWas; }, mats, lvWarmed );
 	}
 	const job = lvWarm.then( async () => {
 		const mats = new Set( P.group.children.filter( o => o.isMesh ).map( o => o.material ) );
 		if ( [ ...mats ].every( m => lvWarmed.has( m ) ) ) return;
+		/* A phone that built its storeys up front (`prebuild`) has nearly all
+		 * of this already, and the held compile cannot find it: it draws
+		 * through a clipping context of its own, whose id is in every cache
+		 * key, so it would link the whole storey a second time. What is new
+		 * is linked beside the frames instead (`pipesKeep`). */
+		if ( PREBUILD ) { for ( const m of mats ) lvWarmed.add( m ); return; }
 		await compileInto( prePass, [ lvRoot ], P.group );
 		await compileInto( scenePass, [ lvRoot ], P.group );
 		for ( const m of mats ) lvWarmed.add( m );
@@ -4261,6 +4745,11 @@ function lvBuildBands() {
 		s.mat = new THREE.MeshBasicNodeMaterial( { color: FLOOR_AMBER, transparent: true,
 			opacity: 0, depthWrite: false, side: THREE.DoubleSide } );
 		s.mat.name = 'level_band';
+		/* One unlit colour at one opacity, never written to depth: its back
+		 * faces and its front ones come to the same pixel in either order
+		 * (a1 + a2 - a1*a2), so on the phone that pays for every program it
+		 * is drawn in one pass instead of two programs. */
+		if ( PLAIN_SHARE ) s.mat.forceSinglePass = true;
 		const mesh = new THREE.Mesh( one, s.mat );
 		mesh.renderOrder = 3;
 		mesh.frustumCulled = false;
@@ -4413,6 +4902,10 @@ function lvShowFlat() {
 }
 
 function lvEnter( id, flatN = null ) {
+	/* A phone on WebGL: the walk's field for this storey is 0.2-0.5 s of
+	 * arithmetic in the frame that steps in; asked of the worker here, while
+	 * the drawing is being looked at, it is there by then (2026-12-23). */
+	if ( FORCE_GL && IS_PHONE && bwW && bwW.ahead ) try { bwW.ahead( id ); } catch ( e ) {}
 	const L = lvLevel( id ), P = lvParts.get( id );
 	if ( ! L || ( LV_GATE && ( ! P || P.state !== 'in' ) ) ) return;
 	if ( sceneNo === 2 && lvOpen === id && ! sceneSettling ) {
@@ -5661,7 +6154,15 @@ function bwApply( s, place = true ) {
 		// a storey or its furniture coming in is a first draw, not a verdict on the density
 		if ( P.group.visible !== on ) { lvShow( P.name, on ); changed = true; if ( on ) holdFor = Math.max( holdFor, 24 ); }
 		if ( P.cap && P.cap.visible ) P.cap.visible = false;
-		if ( on && P.furn && P.furnAll !== 1 ) { P.furn.walk( true ); P.furnAll = 1; changed = true; holdFor = Math.max( holdFor, 24 ); }
+		if ( on && P.furn && P.furnAll !== 1 ) {
+			/* ...three frames after the storey itself on a WebGL phone: the
+			 * welded furniture is some hundreds of first draws (buffers, render
+			 * objects, their keys), and in the same frame as the storey's own
+			 * it was one frozen second at the door. The open flat's pieces
+			 * stand meanwhile, instanced, so nothing is seen to arrive. */
+			if ( FORCE_GL && IS_PHONE && ( P.walkWait = P.walkWait === undefined ? 3 : P.walkWait - 1 ) > 0 ) { invalidate( 2 ); }
+			else { P.walkWait = undefined; P.furn.walk( true ); P.furnAll = 1; changed = true; holdFor = Math.max( holdFor, 24 ); }
+		}
 	}
 	const C = lvParts.get( 'cores' );
 	if ( C && C.group && ! C.group.visible && C.state === 'in' ) { C.group.visible = true; changed = true; }
@@ -6300,7 +6801,7 @@ function lvFurnCompile( P, F ) {
 				instBack();
 				if ( P.state !== 'in' || ! ( lvOpen === P.name && sceneNo === 2 ) ) P.group.visible = gWas;
 			};
-			return lvLots( show );
+			return lvLots( show, prebuilding ? PREBUILD_LOT : LV_WARM_LOT );
 		}, () => { if ( back ) back(); }, mats, lvFurnWarmed );
 	} );
 	const job = lvWarm.then( async () => {
@@ -6310,6 +6811,7 @@ function lvFurnCompile( P, F ) {
 		const W = await lvFurnWeld( F );
 		const mats = new Set( F.instanced.children.map( o => o.material ) );
 		const key = ( m ) => m.uuid;
+		if ( PREBUILD ) { for ( const m of mats ) lvFurnWarmed.add( key( m ) ); return; }   // see `lvCompile`
 		if ( ! [ ...mats ].every( m => lvFurnWarmed.has( key( m ) ) ) ) {
 			/* A dozen meshes at a time with a frame let through between the
 			 * batches: all of it at once is 4-6 s with the frame loop held,
@@ -6867,12 +7369,13 @@ function buildPipelineLite() {
 	 * and where the browser offers transient attachments the samples get no
 	 * memory at all. `?msaastore=1` stores them as before. */
 	const keepMS = __q.get( 'msaastore' ) === '1';
-	scenePass = pass( scene, camera, { samples: LITE_MSAA,
+	scenePass = pass( scene, camera, { samples: LITE_MSAA > 1 ? LITE_MSAA : 0,
 		storeMultisampledColorBuffer: keepMS, storeMultisampledDepthBuffer: keepMS,
 		storeMultisampledStencilBuffer: keepMS } );
 	const beauty = scenePass.getTextureNode();
-	const glow = bloom( beauty, 0.20, 0.46, 0.90 );
-	const img = beauty.add( glow );
+	const LITE_BLOOM = __q.get( 'bloom' ) !== '0';
+	const glow = LITE_BLOOM ? bloom( beauty, 0.20, 0.46, 0.90 ) : null;
+	const img = glow ? beauty.add( glow ) : beauty;
 	const vign = screenUV.sub( vec2( 0.5, 0.5 ) ).mul( vec2( 1.08, 0.94 ) ).length()
 		.remapClamp( 0.30, 0.92, 1.0, 0.72 );
 	const grain = fract( sin(
@@ -8018,7 +8521,7 @@ function railRejoin( to ) {
 
 function railStep( dt ) {
 	if ( ! railOn() || railBusy || sceneNo !== 1 ) return;
-	if ( openHold ) return;                            // the opening still: see `openStep`
+	if ( openHold || prebuilding ) return;             // the opening still: see `openStep` (and `prebuild`)
 	if ( ! flyAllowed || tweens.length ) return;       // scrolled away, or flying
 	const now = performance.now();
 	if ( now - railTouchAt < RAIL_IDLE ) return;       // the visitor has it
@@ -11338,7 +11841,43 @@ function setCompare( on ) {
 	if ( renderer ) resize();
 }
 
-function resize() {
+/* THE BROWSER'S BAR IS NOT A NEW WINDOW. A phone's address bar slides away as
+ * the page scrolls down and back as it scrolls up, and each time the window
+ * grows or shrinks by the bar's height and fires `resize`. `resize()` took
+ * every one of those as a window of a new size and made the drawing buffer
+ * again - counted in the rig (2026-12-23, the WebGL 2 phone frame): fifteen
+ * allocations a time, the output, its depth, both MSAA stores and the bloom
+ * chain - in the middle of a scroll, and mostly for a hero the visitor has
+ * already scrolled past.
+ *
+ * So on a WebGL 2 phone a resize that keeps the width and moves the height
+ * by less than a quarter is taken in two parts. AT ONCE: the canvas' box and
+ * the lens (aspect, the reference band) - the picture fills the new window
+ * with the right geometry, on the buffer it already has (its pixels are up
+ * to a tenth off square for that moment, which cannot be seen). WHEN IT HAS
+ * COME TO REST - 400 ms with no further resize, the page not moving, the hero
+ * on screen - the buffer, once; and not at all if the bar has gone back by
+ * then, which is what a short scroll does. A turned phone, or any change of
+ * width, is a new window and is resized on the spot as before. Nothing but
+ * `FORCE_GL && IS_PHONE` comes this way. `?lazyresize=0` is the old rule. */
+const LAZY_RESIZE = FORCE_GL && IS_PHONE && __q.get( 'lazyresize' ) !== '0';
+let bufW = 0, bufH = 0, resizeTimer = 0;
+function resizeSoon() {
+	const w = innerWidth, h = innerHeight;
+	if ( ! bufW || w !== bufW || Math.abs( h - bufH ) > bufH * 0.25 ) { clearTimeout( resizeTimer ); resizeTimer = 0; return resize(); }
+	resize( true );
+	clearTimeout( resizeTimer );
+	resizeTimer = setTimeout( resizeRest, 400 );
+}
+function resizeRest() {
+	resizeTimer = 0;
+	if ( innerWidth === bufW && innerHeight === bufH ) return;
+	// still scrolling, or the hero is off the screen: not now
+	if ( performance.now() - lastScrollAt < 300 || stage.classList.contains( 'away' ) ) { resizeTimer = setTimeout( resizeRest, 400 ); return; }
+	resize();
+}
+
+function resize( boxOnly ) {
 	const w = innerWidth, h = innerHeight;
 	// The band of the frame the photograph occupies: full height, the
 	// reference's own 2048x1920 shape, centred. The camera keeps the solved
@@ -11350,9 +11889,12 @@ function resize() {
 	// window would quietly ask the GPU to shade twice the frame.
 	const dense = IMG_W / refW;
 	const budget = Math.sqrt( IMG_W * IMG_H * 1.15 / ( w * h ) );
+	if ( boxOnly !== true ) {
 	basePR = Math.min( DEVICE.mobile ? PHONE_PR : 3.0, Math.max( devicePixelRatio, Math.min( dense, budget ) ) );
 	renderer.setPixelRatio( currentPR() );
 	renderer.setSize( w, h, false );
+	bufW = w; bufH = h;
+	}
 	renderer.domElement.style.width = w + 'px';
 	renderer.domElement.style.height = h + 'px';
 	frameEl.style.width = w + 'px';
@@ -11436,8 +11978,12 @@ function setRenderScale( full ) {
  * the rail from the first frame. */
 const OPEN_HOLD = EMBED && __q.get( 'openhold' ) !== '0';
 const OPEN_WAIT = 12000, OPEN_FADE = 600, OPEN_FADE_QUICK = 150;
-let openHold = false, openAt = 0, hoodIn = false, hoodAsked = false;
+let openHold = false, openAt = 0, hoodIn = false, hoodAsked = false, openDrawn = 0;
 function openRipe() {
+	/* (the calibration and the dwell are for the ladder to reach the still
+	 * density; a phone's frame is one size - `phoneSteady` - so there the second
+	 * frame drawn with the neighbourhood in it is the picture: `openDrawn`) */
+	if ( ONE_OPEN && phoneSteady() ) return hoodIn && sceneNo === 1 && ! tweens.length && openDrawn >= 2;
 	return hoodIn && sceneNo === 1 && ! tweens.length && stillNow() && stillFrames > STILL_DWELL + 1;
 }
 /* Each frame of the hold: hear the neighbourhood land, ask for the still
@@ -11462,7 +12008,7 @@ function openStep() {
 		if ( hoodIn ) return openShow( false, true );
 		stillHot( lvHotLevel );
 	} else stillHot( null );
-	if ( openRipe() ) invalidate( 2 );
+	if ( openRipe() || ( ONE_OPEN && hoodIn && openDrawn < 2 ) ) invalidate( 2 );
 	else if ( performance.now() - openAt > OPEN_WAIT || sceneNo !== 1 ) openShow( false );
 }
 /* The lit storey, drawn flat over the still while the canvas is not yet up:
@@ -11523,7 +12069,7 @@ function openShow( keep, quick = false ) {
 	// the sweep waits for the canvas to be up: it starts from the still
 	railHoldUntil = Math.max( railHoldUntil, performance.now() + fade );
 	setTimeout( () => { stage.classList.add( 'shown' ); invalidate( 2 ); }, fade + 50 );
-	if ( ! keep || location.hash || stage.classList.contains( 'away' ) ) return;
+	if ( ! keep || PLAIN || location.hash || stage.classList.contains( 'away' ) ) return;
 	try {
 		const src = renderer.domElement;
 		const c = document.createElement( 'canvas' );
@@ -11557,7 +12103,7 @@ function frame() {
 	 * frames a hidden canvas was still owed - the settle after the scroll,
 	 * the supersampled still after that - were drawn for nobody, on the GPU
 	 * the page was scrolling with. They are kept, and drawn on the way back. */
-	if ( EMBED && ! flyAllowed && ! bwOn ) return;
+	if ( EMBED && ! flyAllowed && ! bwOn && ! prebuilding ) return;
 	if ( controls.enabled ) controls.update();
 	else if ( fly.enabled ) fly.update( dt );
 	railStep( dt );
@@ -11615,11 +12161,13 @@ function frame() {
 	if ( owed <= 0 ) { fpsEl.textContent = 'idle'; acc = frames = 0; return; }
 	if ( stillBusy && stillNow() ) return;       // the last parked frame is still on the GPU
 	owed --;
+	if ( prebuilt ) pipesKeep();
 	pipeline.render();
 	cpuMs = performance.now() - frameAt;
 	stillSent();
 	if ( ADAPT ) rate();
 	__perf.rendered = ( __perf.rendered || 0 ) + 1;
+	if ( openHold && hoodIn ) openDrawn ++;
 	if ( openHold && openRipe() ) openShow( true );
 
 	acc += dt; frames ++;

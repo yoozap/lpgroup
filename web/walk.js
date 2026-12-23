@@ -1589,6 +1589,9 @@ export function createWalker( opts ) {
 	}
 
 	return {
+		/* a storey somebody is looking at: its field is asked of the worker now,
+		 * so stepping in does not wait on it (app.js `lvEnter`) */
+		ahead( id ) { const li = LI.get( id ); if ( li != null ) fieldAhead( li ); },
 		WALK, enter, toFlat, toRoom, toPortal, step, liftGo, solids, sight,
 		/* the stops a car offers: every stop with a floor outside its doors */
 		furnFromBuild: ( id ) => { const li = LI.get( id ); return li == null ? null : navFurn( LV[ li ] ); },

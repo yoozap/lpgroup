@@ -81,8 +81,17 @@ addEventListener( 'lp:ready', () => {
 	const ask = sceneAsk; sceneAsk = null;
 	if ( ask ) setTimeout( ask, 200 );
 }, { once: true } );
+/* ...unless the scene has said it cannot start at all (app.js `phoneNo3d`, a
+ * phone on WebGL 2 only): then nothing is kept and nothing waits - whoever
+ * asked gets "no scene" at once and falls back to the page, as before the
+ * scene existed. */
+let sceneDead = false;
+addEventListener( 'lp:failed', () => {
+	sceneDead = true; sceneAsk = null;
+	document.documentElement.classList.remove( 'scene-wait' );
+}, { once: true } );
 const sceneLater = ( ask ) => {
-	if ( sceneUp ) return false;
+	if ( sceneUp || sceneDead ) return false;
 	sceneAsk = ask;
 	document.documentElement.classList.add( 'scene-wait' );
 	if ( typeof window.__sceneGo === 'function' ) window.__sceneGo();

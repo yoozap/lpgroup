@@ -32,7 +32,7 @@
 import * as THREE from 'three/webgpu';
 import {
 	attribute, uniform, uniformArray, int, float, vec3, mix, smoothstep, oneMinus,
-	screenCoordinate, step as atLeast,
+	screenCoordinate, step as atLeast, materialColor, materialReference,
 } from 'three/tsl';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -842,10 +842,54 @@ const LV_FLOOR = /^(int_parquet|int_tile_floor|int_tile_grey|int_tile_white|int_
 const LV_GLAZE = /^(int_glass)$/;
 export const classOf = ( name ) => LV_GLAZE.test( name ) ? 'glaze' : LV_FLOOR.test( name ) ? 'floor' : 'arch';
 
-export function patchDrawing( m, tone ) {
+/* `shared` (a Map the caller keeps) is the WebGL 2 phone's PLAIN path, where
+ * every material is one flat colour and a program each is what the phone
+ * cannot afford (app.js `plainMaterials`): the graph is built ONCE a class
+ * and handed to every material of it, reading the surface's colour off the
+ * material being drawn (`materialColor`) instead of baking it in. Same
+ * arithmetic, one program. */
+export function patchDrawing( m, tone, shared = null ) {
 	if ( ! m || m.__lv ) return;
 	m.__lv = true;
 	const cls = classOf( m.name );
+	if ( shared && ! m.colorNode && ! m.emissiveNode ) {
+		if ( cls === 'glaze' ) {
+			const key = 'glaze|' + ( m.opacityNode ? m.opacityNode.id : 0 );
+			let n = shared.get( key );
+			if ( ! n ) {
+				n = { name: m.name, opacityNode: m.opacityNode };
+				patchDrawing( n, tone );
+				shared.set( key, n );
+			}
+			m.opacityNode = n.opacityNode; m.alphaTest = n.alphaTest; if ( m.emissive && m.emissive.setScalar ) m.emissive.setScalar( 0 );   // a clone used to drop the glow; keep the glass as it was
+			return;
+		}
+		/* Walls and floors are ONE graph: which of the two a material is
+		 * rides on the material (`lvFloor`, 1 a wall and 2 a floor - both
+		 * "on" to the renderer's cache key, which only asks a number whether
+		 * it is zero), and a mix by exactly 0 or exactly 1 is the same
+		 * number the two separate graphs came to. */
+		let n = shared.get( 'surface' );
+		if ( ! n ) {
+			const au = attribute( 'aunit', 'float' );
+			const rev = LVU.rev.element( int( au.add( 0.5 ) ) );
+			const ink = LVU.amt.mul( oneMinus( smoothstep( 0.0, 0.55, rev ) ) );
+			/* (No emission of the surface's own under the drawing: the
+			 * interior's copies never had the plain glow - a copy of a
+			 * Lambert node material drops an `emissiveNode` - and this is
+			 * the picture as the phone has been drawing it.) */
+			const isFloor = materialReference( 'lvFloor', 'float' ).sub( 1.0 );
+			const own = atLeast( 0.5, au );
+			const fl = mix( LVU.paper, tone.amber, own );
+			const t = mix( tone.ink, fl, isFloor ).mul( oneMinus( LVU.dim ) );
+			n = { colorNode: mix( materialColor, t.mul( tone.lit ), ink ),
+				emissiveNode: mix( vec3( 0.0 ), t.mul( oneMinus( tone.lit ) ).mul( mix( float( 1.0 ), tone.gain, isFloor ) ), ink ) };
+			shared.set( 'surface', n );
+		}
+		m.lvFloor = cls === 'floor' ? 2 : 1;
+		m.colorNode = n.colorNode; m.emissiveNode = n.emissiveNode;
+		return;
+	}
 	const au = attribute( 'aunit', 'float' );
 	const rev = LVU.rev.element( int( au.add( 0.5 ) ) );
 	const ink = LVU.amt.mul( oneMinus( smoothstep( 0.0, 0.55, rev ) ) );

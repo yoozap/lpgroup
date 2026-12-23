@@ -625,6 +625,21 @@ body.scene2 #hero .heroline, body.scene2 #hero h1, body.scene2 #hero .lead, body
 /* The phone's way into the scene (index.html's loader): there until the
    scene is up, turning while it comes. */
 #hero .heroact{display:flex; flex-wrap:wrap; gap:10px}
+/* ...beside the first button, never under it: a second row lifts the whole
+   copy 56 px up the building (owner, 2026-12-23: "why is the building lower") */
+@media (max-width:760px){
+  #hero .heroact{flex-wrap:nowrap; gap:8px}
+  html.scene-idle #hero .heroact .btn, html.scene-boot #hero .heroact .btn{padding-inline:12px; font-size:10.5px; letter-spacing:.06em; white-space:nowrap; min-width:0}
+}
+/* ...on a 320 px phone too. They used to wrap there, and in Georgian the
+   second row and the entrances' second row under it took the copy up to a
+   third of the way down the window, over the building (measured 2026-12-23,
+   320x568: the copy began at 34% of the height against 56% in English). The
+   pair fits in 288 px with the type and the padding a size down. */
+@media (max-width:340px){
+  html.scene-idle #hero .heroact .btn, html.scene-boot #hero .heroact .btn{padding-inline:8px; font-size:9.5px; letter-spacing:.02em}
+  html.scene-boot #go3d::before{margin-right:6px; width:11px; height:11px}
+}
 #go3d{display:none; --bg:rgba(9,20,38,.55); --fg:#fff8ef; --bd:rgba(255,248,239,.6)}
 html.scene-idle #go3d, html.scene-boot #go3d{display:inline-flex}
 html.scene-boot #go3d{pointer-events:none; opacity:.85}
@@ -632,6 +647,11 @@ html.scene-boot #go3d::before{
   content:""; width:14px; height:14px; margin-right:10px; border-radius:50%; flex:0 0 auto;
   border:2px solid rgba(255,248,239,.3); border-top-color:var(--amber); animation:bootspin .8s linear infinite;
 }
+/* The scene could not start on this phone (app.js `phoneNo3d`): the still
+   and the hero stay, the button goes, one quiet line says so. */
+html.scene-off #go3d{display:none}
+#no3d{margin:10px 0 0; font-size:11.5px; line-height:1.4; color:rgba(255,248,239,.78); pointer-events:none}
+html[lang="ka"] #no3d [lang="en"], html[lang="en"] #no3d [lang="ka"]{display:none}
 /* nothing is loading until it is asked for, so nothing turns */
 html.scene-idle #stage::after{display:none}
 body.scene2 #hero .heroact{display:none}
@@ -743,6 +763,14 @@ main>section#flats{padding-bottom:calc(clamp(56px,7vw,104px) + env(safe-area-ins
   #hero .walkin a::before{content:attr(data-walkin); font-size:16px; font-weight:700; line-height:1}
   #hero .walkin a::after{inset:-3px -4px}
 }
+/* ...and the three doors on one line with their label at 320 px (they broke
+   after the second, a row of their own for the third). */
+@media (max-width:340px){
+  #hero .walkin{gap:10px 6px; flex-wrap:nowrap; font-size:9.5px; letter-spacing:.02em; white-space:nowrap}
+  #hero .walkin a{padding:0 10px 0 31px; background-position:8px 50%; background-size:18px}
+}
+/* no scene, no way to walk into it */
+html.scene-off #hero .walkin{display:none}
 
 #flatcard{
   display:none; pointer-events:auto; max-width:560px;

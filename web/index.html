@@ -18,9 +18,12 @@
      Not when this window has its own still kept (the script before `main`). -->
 <script>
 ( function () {
+	/* (never on a phone without WebGPU: its frame is the plain one and is not
+	   kept - app.js `PLAIN` - and one kept before that rule is not shown) */
 	try {
 		var p = JSON.parse( localStorage.getItem( 'lp:poster:2' ) || 'null' );
-		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3 ) return;
+		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3
+			&& ( navigator.gpu || ! /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent ) ) ) return;
 	} catch ( e ) {}
 	var l = document.createElement( 'link' );
 	l.rel = 'preload'; l.as = 'image'; l.fetchPriority = 'high';
@@ -221,7 +224,8 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 ( function () {
 	try {
 		var p = JSON.parse( localStorage.getItem( 'lp:poster:2' ) || 'null' );
-		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3 )
+		if ( p && Math.abs( p.w - innerWidth ) < 3 && Math.abs( p.h - innerHeight ) < 3
+			&& ( navigator.gpu || ! /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent ) ) )
 			document.getElementById( 'stage' ).style.backgroundImage = 'url(' + p.src + ')';
 	} catch ( e ) {}
 } )();
@@ -826,7 +830,14 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 	}, { once: true } );
 	window.__sceneGo = go;                     // site.js wakes it when something is asked of the scene
 	// asked for outright, or an address that IS a 3D view
-	if ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) return go();
+	/* ...unless this phone has just had its WebGL context taken away under the
+	 * scene (app.js `phoneStillAgain` reloads the page and leaves the time):
+	 * for two minutes it comes back on the still and waits to be asked, or an
+	 * address that starts the scene would lose it and reload again, round and
+	 * round. */
+	var lost = false;
+	try { lost = window.__phone && Date.now() - ( + sessionStorage.getItem( 'lp.lostAt' ) || 0 ) < 120000; } catch ( e ) {}
+	if ( ! lost && ( /[?&]scene=now/.test( location.search ) || /^#(flat|walk)/.test( location.hash ) ) ) return go();
 	/* ...but not a scroll, and not the wheel. Started by the first movement
 	 * of any kind, the whole of the scene's start landed on the page's first
 	 * scroll - which on a phone IS the first movement (owner, 2026-12-16:
