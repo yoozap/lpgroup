@@ -407,34 +407,41 @@ def cushion(c, hx, hy, hz, rc, seg=3, prof=((-1.0, 0.6), (-0.72, 0.13), (0.0, 0.
 
 
 def pillow(hx, hy, hz, rc, seg=3):
-    """A bed pillow lying at the origin: one rounded-rectangle outline at the
-    seam, the same outline shrunk towards the middle as it rises to a plump
-    crown either side. Shrunk, not inset, so the corners stay round all the
-    way up (insetting them pinches four ridges, an envelope). Smooth."""
+    """A bed pillow lying at the origin, as one is sewn (build 7): two
+    rectangles of cloth joined at a seam all round, the sides drawn in a
+    little between the corners, stuffed to hz at the middle and thinning to
+    the seam - a grid over the cloth, so the crown is one soft dome. (It was
+    a rounded rectangle shrunk ring by ring to a fan, which put a hip-roof
+    ridge from every corner to the middle: the pillows read as folded
+    wedges.) rc only rounds the corners' points. Smooth, ~190 tris."""
     g = Geo()
-    base = rrect(0.0, 0.0, hx, hy, rc, seg)
-    rings = []
-    for t in (-80, -62, -40, 0, 40, 62, 80):
-        a = math.radians(t)
-        k = math.cos(a) ** 0.55
-        row = []
-        for p in base:
-            g.v.append([p[0] * k, p[1] * k, hz * math.sin(a)])
-            row.append(len(g.v) - 1)
-        rings.append(row)
-    n = len(base)
-    for A, B in zip(rings, rings[1:]):
-        for i in range(n):
-            j = (i + 1) % n
-            g.f.append(((A[i], A[j], B[j], B[i]), True))
-    g.v.append([0.0, 0.0, -hz])
-    cb = len(g.v) - 1
-    g.v.append([0.0, 0.0, hz])
-    ct = len(g.v) - 1
-    for i in range(n):
-        j = (i + 1) % n
-        g.f.append(((cb, rings[0][j], rings[0][i]), True))
-        g.f.append(((ct, rings[-1][i], rings[-1][j]), True))
+    nu, nv = 6, 8                                   # across hx, along hy
+
+    def warp(t):
+        return math.sin(math.pi / 2 * t)            # rows closer together at the seam
+    pull = 0.06                                     # the sides bow in by this much at the middle
+    cr = max(0.0, min(0.6, rc / max(hx, hy)))       # how much the corners are blunted
+    top, bot = {}, {}
+    for i in range(nu + 1):
+        for j in range(nv + 1):
+            u, v = warp(-1 + 2.0 * i / nu), warp(-1 + 2.0 * j / nv)
+            x = u * hx * (1 - pull * (1 - v * v))
+            y = v * hy * (1 - pull * 0.7 * (1 - u * u))
+            if abs(u) > 0.99 and abs(v) > 0.99:     # the four points, blunted
+                x *= 1 - 0.12 * cr
+                y *= 1 - 0.12 * cr
+            z = hz * max(0.0, 1 - u * u) ** 0.42 * max(0.0, 1 - v * v) ** 0.42
+            top[i, j] = len(g.v)
+            g.v.append([x, y, z])
+            if i in (0, nu) or j in (0, nv):
+                bot[i, j] = top[i, j]               # the seam is shared
+            else:
+                bot[i, j] = len(g.v)
+                g.v.append([x, y, -z * 0.94])
+    for i in range(nu):
+        for j in range(nv):
+            g.f.append(((top[i, j], top[i + 1, j], top[i + 1, j + 1], top[i, j + 1]), True))
+            g.f.append(((bot[i, j + 1], bot[i + 1, j + 1], bot[i + 1, j], bot[i, j]), True))
     return g
 
 
@@ -827,7 +834,9 @@ def b_bed(K, w, d, rng, duvet='int_fabric_white', pillows=4, upholstery='int_fab
                                         cw=0.30 if panel == 1 else 10.0))
     # the platform: one soft block on the floor, set back 3 cm at the toe
     bx0, bx1, by = x0 + HB, x1 - 0.03, w / 2 - 0.03
-    K.add(upholstery, rbox((bx0, -by, 0.0), (bx1, by, MB), 0.03, k=1, skip=('-z', '-x')))
+    # its rounded bottom arris starts 0.29 r over the box's bottom: the box
+    # goes 8 mm under the floor so the block stands ON it (it hung 9 mm up)
+    K.add(upholstery, rbox((bx0, -by, 0.001 - 0.293 * 0.03), (bx1, by, MB), 0.03, k=1, skip=('-z', '-x')))
     # mattress
     mx0, mx1, my_m = x0 + HB + 0.005, x1 - 0.05, w / 2 - 0.05
     RM = 0.045

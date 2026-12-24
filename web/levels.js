@@ -311,8 +311,119 @@ const CEILING = /_ceiling__/, CEILING_DROP = 0.015;
  * one float per vertex is what lets a whole level be one draw per material
  * and still light a single flat.
  *
- * Returns { meshes, doors, tris } - the meshes not yet in any group. */
-export function weldPart( root, level, mats, onMissing ) {
+ * Returns { meshes, doors, tris } - the meshes not yet in any group.
+ *
+ * `fast` (app.js, a phone): the same weld without its garbage, as app.js
+ * `fastWeld` does the street's. The plain way clones every piece (all its
+ * attributes, the ones about to be thrown away too), moves the clone through
+ * the attribute accessors a vertex at a time, and copies the lot again into
+ * the merge: a storey was one 270-320 ms task at a phone's speed, the frame a
+ * flat on another storey opens in. Here each piece is read once and written
+ * straight into the welded arrays - the same arithmetic in the same order
+ * (Vector3.applyMatrix4, applyNormalMatrix, the ceiling's translate as a
+ * second pass on the stored floats), so the arrays are the same to the bit.
+ * Anything it does not know (quantised or interleaved attributes, a piece
+ * without normals, mixed indexing) goes the plain way. */
+const _wN = new THREE.Matrix3(), _wT = new THREE.Matrix4(), _wTN = new THREE.Matrix3();
+const fastOk = ( g ) => {
+	const p = g.attributes.position, n = g.attributes.normal;
+	return !! p && !! n && p.array instanceof Float32Array && n.array instanceof Float32Array
+		&& ! p.isInterleavedBufferAttribute && ! n.isInterleavedBufferAttribute
+		&& p.itemSize === 3 && n.itemSize === 3 && ! p.normalized && ! n.normalized && p.count === n.count
+		&& ! ( g.morphAttributes && Object.keys( g.morphAttributes ).length );
+};
+/* One piece into the world: positions by `m`, normals by its normal matrix,
+ * then - a ceiling - the 15 mm drop as the plain way's `translate` does it,
+ * on the floats the first pass stored. Into P/N from vertex `v`. */
+function worldInto( g, m, drop, P, N, v ) {
+	const pa = g.attributes.position.array, na = g.attributes.normal.array, cnt = g.attributes.position.count;
+	const e = m.elements, q = _wN.getNormalMatrix( m ).elements;
+	let t = null, tq = null;
+	if ( drop ) { t = _wT.makeTranslation( 0, - drop, 0 ).elements; tq = _wTN.getNormalMatrix( _wT ).elements; }
+	const fr = Math.fround;
+	for ( let i = 0, o = v * 3; i < cnt * 3; i += 3, o += 3 ) {
+		let x = pa[ i ], y = pa[ i + 1 ], z = pa[ i + 2 ];
+		let w = 1 / ( e[ 3 ] * x + e[ 7 ] * y + e[ 11 ] * z + e[ 15 ] );
+		let px = ( e[ 0 ] * x + e[ 4 ] * y + e[ 8 ] * z + e[ 12 ] ) * w;
+		let py = ( e[ 1 ] * x + e[ 5 ] * y + e[ 9 ] * z + e[ 13 ] ) * w;
+		let pz = ( e[ 2 ] * x + e[ 6 ] * y + e[ 10 ] * z + e[ 14 ] ) * w;
+		const a = na[ i ], b = na[ i + 1 ], c = na[ i + 2 ];
+		let nx = q[ 0 ] * a + q[ 3 ] * b + q[ 6 ] * c, ny = q[ 1 ] * a + q[ 4 ] * b + q[ 7 ] * c, nz = q[ 2 ] * a + q[ 5 ] * b + q[ 8 ] * c;
+		let l = 1 / ( Math.sqrt( nx * nx + ny * ny + nz * nz ) || 1 );
+		nx *= l; ny *= l; nz *= l;
+		if ( t ) {
+			x = fr( px ); y = fr( py ); z = fr( pz );
+			w = 1 / ( t[ 3 ] * x + t[ 7 ] * y + t[ 11 ] * z + t[ 15 ] );
+			px = ( t[ 0 ] * x + t[ 4 ] * y + t[ 8 ] * z + t[ 12 ] ) * w;
+			py = ( t[ 1 ] * x + t[ 5 ] * y + t[ 9 ] * z + t[ 13 ] ) * w;
+			pz = ( t[ 2 ] * x + t[ 6 ] * y + t[ 10 ] * z + t[ 14 ] ) * w;
+			const a2 = fr( nx ), b2 = fr( ny ), c2 = fr( nz );
+			nx = tq[ 0 ] * a2 + tq[ 3 ] * b2 + tq[ 6 ] * c2; ny = tq[ 1 ] * a2 + tq[ 4 ] * b2 + tq[ 7 ] * c2; nz = tq[ 2 ] * a2 + tq[ 5 ] * b2 + tq[ 8 ] * c2;
+			l = 1 / ( Math.sqrt( nx * nx + ny * ny + nz * nz ) || 1 );
+			nx *= l; ny *= l; nz *= l;
+		}
+		P[ o ] = px; P[ o + 1 ] = py; P[ o + 2 ] = pz;
+		N[ o ] = nx; N[ o + 1 ] = ny; N[ o + 2 ] = nz;
+	}
+	return cnt;
+}
+/* ...and one piece as a geometry of its own (a door leaf, a car), as the
+ * plain way's clone would have it after its attributes were stripped. */
+function worldGeo( src, m, drop ) {
+	const n = src.attributes.position.count;
+	const P = new Float32Array( n * 3 ), N = new Float32Array( n * 3 );
+	worldInto( src, m, drop, P, N, 0 );
+	const g = new THREE.BufferGeometry();
+	g.name = src.name;
+	if ( src.index ) g.setIndex( src.index.clone() );
+	for ( const a of Object.keys( src.attributes ) ) {
+		if ( a === 'position' ) g.setAttribute( 'position', new THREE.BufferAttribute( P, 3 ) );
+		else if ( a === 'normal' ) g.setAttribute( 'normal', new THREE.BufferAttribute( N, 3 ) );
+	}
+	for ( const gr of src.groups ) g.addGroup( gr.start, gr.count, gr.materialIndex );
+	g.drawRange.start = src.drawRange.start; g.drawRange.count = src.drawRange.count;
+	return g;
+}
+/* A material's pieces welded straight into one set of arrays: `items` are
+ * { src, m, drop, k } still to be moved, or { geo, k } already in the world.
+ * null when they do not line up, and the plain merge takes them. */
+function weldDirect( items ) {
+	const geoOf = ( it ) => it.geo || it.src;
+	const g0 = geoOf( items[ 0 ] ), indexed = !! g0.index;
+	const order = Object.keys( g0.attributes ).filter( a => a === 'position' || a === 'normal' );
+	let V = 0, I = 0;
+	for ( const it of items ) {
+		const g = geoOf( it );
+		if ( ! fastOk( g ) || !! g.index !== indexed ) return null;
+		if ( Object.keys( g.attributes ).filter( a => a === 'position' || a === 'normal' ).join() !== order.join() ) return null;
+		V += g.attributes.position.count;
+		if ( indexed ) I += g.index.count;
+	}
+	const P = new Float32Array( V * 3 ), N = new Float32Array( V * 3 ), U = new Float32Array( V );
+	const X = indexed ? new Uint32Array( I ) : null;
+	let v = 0, k = 0, top = 0;
+	for ( const it of items ) {
+		const g = geoOf( it ), cnt = g.attributes.position.count;
+		if ( it.geo ) {
+			P.set( g.attributes.position.array.subarray( 0, cnt * 3 ), v * 3 );
+			N.set( g.attributes.normal.array.subarray( 0, cnt * 3 ), v * 3 );
+		} else worldInto( g, it.m, it.drop, P, N, v );
+		if ( it.k ) U.fill( it.k, v, v + cnt );
+		if ( X ) {
+			const ia = g.index.array, n = g.index.count;
+			for ( let i = 0; i < n; i ++ ) { const x = ia[ i ] + v; X[ k + i ] = x; if ( x > top ) top = x; }
+			k += n;
+		}
+		v += cnt;
+	}
+	const out = new THREE.BufferGeometry();
+	// as mergeGeometries' setIndex( array ): 16 bits unless an index reaches 65535
+	if ( X ) out.setIndex( new THREE.BufferAttribute( top >= 65535 ? X : new Uint16Array( X ), 1 ) );
+	for ( const a of order ) out.setAttribute( a, new THREE.BufferAttribute( a === 'position' ? P : N, 3 ) );
+	out.setAttribute( 'aunit', new THREE.BufferAttribute( U, 1 ) );
+	return out;
+}
+export function weldPart( root, level, mats, onMissing, fast = false ) {
 	root.updateMatrixWorld( true );
 	const by = new Map();
 	const doors = [];
@@ -333,6 +444,35 @@ export function weldPart( root, level, mats, onMissing ) {
 		const own = OWNER.exec( name );
 		const unit = ( own && level && level.byToken.get( own[ 1 ] ) ) || null;
 		const swing = MOVES( name );
+		const drop = CEILING.test( name ) ? CEILING_DROP : 0;
+		if ( fast && fastOk( o.geometry ) ) {
+			const k = unit ? unit.k : 0;
+			/* a piece of the weld is only read here, and written once the
+			 * material's whole list is known; what is kept apart (the
+			 * movers, the lamps' outlines, the car's lit faces) is a
+			 * geometry of its own, as before */
+			const own = swing || LIFT_IND.test( name ) || ( car && ( mname === 'int_black' || mname === 'neon_orange' ) );
+			if ( ! own ) {
+				if ( ! by.has( mname ) ) by.set( mname, { mat, swing, geos: [], items: [] } );
+				by.get( mname ).items.push( { src: o.geometry, m: o.matrixWorld, drop, k } );
+				return;
+			}
+			const g = worldGeo( o.geometry, o.matrixWorld, drop );
+			if ( LIFT_IND.test( name ) ) lift.ind.set( name, g.getAttribute( 'position' ).array.slice() );
+			if ( car && mname === 'int_black' ) lift.car.set( name, g.getAttribute( 'position' ).array.slice() );
+			if ( car && mname === 'neon_orange' ) dropTris( g, CAR_LIVE );
+			const n = g.getAttribute( 'position' ).count;
+			g.setAttribute( 'aunit', new THREE.BufferAttribute( new Float32Array( n ).fill( k ), 1 ) );
+			if ( swing ) {
+				const rec = level && findDoor( level, name );
+				doors.push( { node: name, mat: mname, material: mat, unit: unit ? unit.n : null, door: rec, geo: g,
+					kind: LIFT_CAR.test( name ) ? 'car' : LIFT_DOOR.test( name ) ? 'landing' : 'leaf' } );
+				return;
+			}
+			if ( ! by.has( mname ) ) by.set( mname, { mat, swing, geos: [], items: [] } );
+			by.get( mname ).items.push( { geo: g, k } );
+			return;
+		}
 		const g = o.geometry.clone().applyMatrix4( o.matrixWorld );
 		/* A ceiling is let down 15 mm. L10's ceilings (z + 3.0 = +37.5) lie
 		 * exactly in the plane of the street file's roof slab underside
@@ -362,18 +502,28 @@ export function weldPart( root, level, mats, onMissing ) {
 			return;
 		}
 		const key = mname;
-		if ( ! by.has( key ) ) by.set( key, { mat, swing, geos: [] } );
-		by.get( key ).geos.push( g );
+		if ( ! by.has( key ) ) by.set( key, { mat, swing, geos: [], items: [] } );
+		by.get( key ).items.push( { geo: g, k: unit ? unit.k : 0 } );
 	} );
 	if ( missing.size && onMissing ) onMissing( [ ...missing ] );
 	const meshes = [];
 	let tris = 0;
-	for ( const { mat, swing, geos } of by.values() ) {
-		// all indexed or none: mergeGeometries refuses a mix with a null
-		const mixed = geos.some( g => ! g.index ) && geos.some( g => g.index );
-		const list = mixed ? geos.map( g => g.index ? g.toNonIndexed() : g ) : geos;
-		let merged = null;
-		try { merged = BufferGeometryUtils.mergeGeometries( list, false ); } catch ( e ) { merged = null; }
+	for ( const E of by.values() ) {
+		const { mat, swing, items } = E;
+		let merged = fast ? weldDirect( items ) : null, list = [];
+		if ( ! merged ) {
+			// the plain way, over the pieces in the order they were met
+			const geos = items.map( ( it ) => {
+				if ( it.geo ) return it.geo;
+				const g = worldGeo( it.src, it.m, it.drop );
+				g.setAttribute( 'aunit', new THREE.BufferAttribute( new Float32Array( g.getAttribute( 'position' ).count ).fill( it.k ), 1 ) );
+				return g;
+			} );
+			// all indexed or none: mergeGeometries refuses a mix with a null
+			const mixed = geos.some( g => ! g.index ) && geos.some( g => g.index );
+			list = mixed ? geos.map( g => g.index ? g.toNonIndexed() : g ) : geos;
+			try { merged = BufferGeometryUtils.mergeGeometries( list, false ); } catch ( e ) { merged = null; }
+		} else for ( const it of items ) if ( it.geo ) list.push( it.geo );
 		if ( ! merged ) { console.warn( 'levels: weld refused for', mat.name ); continue; }
 		merged.computeBoundingSphere();
 		tris += ( merged.index ? merged.index.count : merged.getAttribute( 'position' ).count ) / 3;
@@ -505,8 +655,117 @@ export function makeMovers( group, list ) {
  * whole level (walking). `heights` is each node's top over its foot, for
  * the collision (walk.js `furnitureSolids`). */
 const FURN_SPREAD = 0.6;
+/* FURN_WORKER (app.js, a phone): the walk's welded furniture is written in a
+ * Worker. The sliced weld below is no task a visitor feels, but it is some
+ * 300 ms of a phone's main thread a storey, an 8 ms slice a frame - so it
+ * took a second of frames to finish, and that second was most of the
+ * furniture's 'compile' behind the still (the prebuild) and on a flat opened
+ * on another storey. The worker is given each set's arrays (copies: the
+ * pieces keep theirs) with every placement's matrix and its normal matrix,
+ * worked out here by the very Matrix3 the slices use, and runs the slices'
+ * own loops - so the arrays come back the same to the bit, and their bounding
+ * spheres with them (three's `computeBoundingSphere`, written out). A worker
+ * that cannot be had, or fails, leaves the slices to do it. The kernel is
+ * plain JavaScript with nothing imported, and the worker is made from its
+ * own text, so there is no file to fetch. */
+function furnWeldKernel( J ) {
+	let V = 0, I = 0;
+	for ( const S of J.sets ) { V += S.n * S.k; if ( J.indexed ) I += S.xn * S.k; }
+	const pos = new Float32Array( V * 3 );
+	const nor = J.normal ? new Float32Array( V * 3 ) : null;
+	const uv = J.uv ? new self[ J.uv.type ]( V * J.uv.size ) : null;
+	const idx = J.indexed ? ( V > 65535 ? new Uint32Array( I ) : new Uint16Array( I ) ) : null;
+	let vo = 0, io = 0;
+	for ( const S of J.sets ) {
+		const P = S.P, N = S.N, U = S.U, X = S.X, n = S.n;
+		for ( let t = 0; t < S.k; t ++ ) {
+			const b = t * 16, c = t * 9, e = S.M, q = S.Q;
+			for ( let i = 0; i < n; i ++ ) {
+				const x = P[ i * 3 ], y = P[ i * 3 + 1 ], z = P[ i * 3 + 2 ];
+				const w = 1 / ( e[ b + 3 ] * x + e[ b + 7 ] * y + e[ b + 11 ] * z + e[ b + 15 ] );
+				const o = ( vo + i ) * 3;
+				pos[ o ] = ( e[ b ] * x + e[ b + 4 ] * y + e[ b + 8 ] * z + e[ b + 12 ] ) * w;
+				pos[ o + 1 ] = ( e[ b + 1 ] * x + e[ b + 5 ] * y + e[ b + 9 ] * z + e[ b + 13 ] ) * w;
+				pos[ o + 2 ] = ( e[ b + 2 ] * x + e[ b + 6 ] * y + e[ b + 10 ] * z + e[ b + 14 ] ) * w;
+			}
+			if ( nor ) {
+				for ( let i = 0; i < n; i ++ ) {
+					const x = N[ i * 3 ], y = N[ i * 3 + 1 ], z = N[ i * 3 + 2 ];
+					let vx = q[ c ] * x + q[ c + 3 ] * y + q[ c + 6 ] * z;
+					let vy = q[ c + 1 ] * x + q[ c + 4 ] * y + q[ c + 7 ] * z;
+					let vz = q[ c + 2 ] * x + q[ c + 5 ] * y + q[ c + 8 ] * z;
+					// Vector3.normalize: divideScalar( length || 1 ), a multiply by its inverse
+					const s = 1 / ( Math.sqrt( vx * vx + vy * vy + vz * vz ) || 1 );
+					vx *= s; vy *= s; vz *= s;
+					const o = ( vo + i ) * 3;
+					nor[ o ] = vx; nor[ o + 1 ] = vy; nor[ o + 2 ] = vz;
+				}
+			}
+			if ( U ) uv.set( U.subarray( 0, n * J.uv.size ), vo * J.uv.size );
+			if ( X ) { for ( let j = 0; j < S.xn; j ++ ) idx[ io + j ] = X[ j ] + vo; io += S.xn; }
+			vo += n;
+		}
+	}
+	// BufferGeometry.computeBoundingSphere: the box's centre, then the furthest vertex
+	let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = - Infinity, y1 = - Infinity, z1 = - Infinity;
+	for ( let i = 0; i < V * 3; i += 3 ) {
+		x0 = Math.min( x0, pos[ i ] ); y0 = Math.min( y0, pos[ i + 1 ] ); z0 = Math.min( z0, pos[ i + 2 ] );
+		x1 = Math.max( x1, pos[ i ] ); y1 = Math.max( y1, pos[ i + 1 ] ); z1 = Math.max( z1, pos[ i + 2 ] );
+	}
+	let cx = 0, cy = 0, cz = 0;
+	if ( ! ( x1 < x0 || y1 < y0 || z1 < z0 ) ) { cx = ( x0 + x1 ) * 0.5; cy = ( y0 + y1 ) * 0.5; cz = ( z0 + z1 ) * 0.5; }
+	let r2 = 0;
+	for ( let i = 0; i < V * 3; i += 3 ) {
+		const dx = cx - pos[ i ], dy = cy - pos[ i + 1 ], dz = cz - pos[ i + 2 ];
+		r2 = Math.max( r2, dx * dx + dy * dy + dz * dz );
+	}
+	return { pos, nor, uv, idx, sphere: [ cx, cy, cz, Math.sqrt( r2 ) ] };
+}
+let furnWorker = null, furnWid = 0;
+const furnJobs = new Map();
+function furnWorkerGet() {
+	if ( furnWorker !== null ) return furnWorker;
+	furnWorker = false;
+	try {
+		if ( typeof Worker === 'undefined' || typeof Blob === 'undefined' ) return false;
+		const src = furnWeldKernel.toString() + '\nself.onmessage = ( e ) => { try { const out = e.data.jobs.map( furnWeldKernel ); const tr = [];'
+			+ ' for ( const o of out ) for ( const a of [ o.pos, o.nor, o.uv, o.idx ] ) if ( a ) tr.push( a.buffer );'
+			+ ' self.postMessage( { id: e.data.id, out }, tr ); } catch ( err ) { self.postMessage( { id: e.data.id, err: String( err ) } ); } };';
+		const url = URL.createObjectURL( new Blob( [ src ], { type: 'text/javascript' } ) );
+		const w = new Worker( url );
+		w.onmessage = ( e ) => { const j = furnJobs.get( e.data.id ); furnJobs.delete( e.data.id ); if ( j ) ( e.data.err ? j.no( new Error( e.data.err ) ) : j.ok( e.data.out ) ); };
+		w.onerror = ( e ) => { for ( const j of furnJobs.values() ) j.no( e ); furnJobs.clear(); furnWorker = false; };
+		furnWorker = w;
+	} catch ( e ) { furnWorker = false; }
+	return furnWorker;
+}
+const furnWorkerRun = ( jobs ) => new Promise( ( ok, no ) => {
+	const w = furnWorkerGet();
+	if ( ! w ) { no( new Error( 'no worker' ) ); return; }
+	const id = ++ furnWid;
+	furnJobs.set( id, { ok, no } );
+	// the arrays are this job's own copies: handed over, not copied again
+	const tr = [];
+	for ( const J of jobs ) for ( const S of J.sets ) for ( const a of [ S.P, S.N, S.U, S.X, S.M, S.Q ] ) if ( a ) tr.push( a.buffer );
+	try { w.postMessage( { id, jobs }, tr ); } catch ( e ) { furnJobs.delete( id ); no( e ); return; }
+	/* a worker that was made and never answers, without an error either: the
+	 * weld would wait on it for ever. After FURN_WORKER_WAIT it is given up
+	 * for the visit and the caller welds on the main thread, as without one. */
+	setTimeout( () => { if ( furnJobs.delete( id ) ) { furnWorker = false; no( new Error( 'weld worker timed out' ) ); } }, FURN_WORKER_WAIT );
+} );
+const FURN_WORKER_WAIT = 5000;
+export const furnWorkerSupported = () => !! furnWorkerGet();
 const FURN_GRAPH_OLD = typeof location !== 'undefined' && new URLSearchParams( location.search ).get( 'furngraph' ) === 'old';
-export function buildFurniture( root, lvIndex, mats, onMissing ) {
+/* `lean` (app.js FURN_LEAN, a phone): a piece that is not standing is not in
+ * the scene graph either - only one of each kind (`reps`, which the warm-ups
+ * show) and the pieces drawn. three walks every child of the graph on every
+ * frame, hidden or not, and multiplies its matrix: two storeys' furniture
+ * resident was some 5,500 meshes walked for the hundred and fifty of the open
+ * flat - about 2 ms of each frame of the floor view at a phone's speed. A
+ * piece goes in when it stands and out when it is put away (`put`); the
+ * draw order is three's sort, which ends on the object's id, so where a mesh
+ * sits among its siblings changes nothing that is drawn. */
+export function buildFurniture( root, lvIndex, mats, onMissing, lean = false ) {
 	root.updateMatrixWorld( true );
 	const sets = new Map(), heights = new Map(), missing = new Set();
 	const piece = new Map();
@@ -554,8 +813,8 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 			const P = piece.get( it.node );
 			const token = P ? P.token : ( /_(u[^_]+|o\d+)_furn_/.exec( it.node ) || [] )[ 1 ] || '?';
 			if ( ! units.has( token ) ) units.set( token, [] );
-			units.get( token ).push( { mesh, base: it.m, order: P ? P.p.order : 99, room: P ? P.p.room_index : 0, s: 0, node: it.node } );
-			inst.add( mesh );
+			units.get( token ).push( { mesh, base: it.m, order: P ? P.p.order : 99, room: P ? P.p.room_index : 0, s: 0, node: it.node, rep: i === 0 } );
+			if ( ! lean || i === 0 ) inst.add( mesh );
 		} );
 		tris += ( S.geo.index ? S.geo.index.count : S.geo.getAttribute( 'position' ).count ) / 3 * S.items.length;
 	}
@@ -611,10 +870,21 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 	 * not line up (mixed indexing, differing attributes or types) is welded
 	 * the old way, so the result is what `welded()` would have built. */
 	let weldJob = null, gone = false;
-	function weldedAsync( yieldFn, SLICE_MS = 8 ) {
+	function weldedAsync( yieldFn, SLICE_MS = 8, useWorker = false ) {
 		if ( weld ) return Promise.resolve( weld );
 		if ( weldJob ) return weldJob;
 		weldJob = ( async () => {
+			const out = await weldBuild( yieldFn, SLICE_MS, useWorker );
+			// a sync weld got there first, or the level was let go meanwhile
+			if ( weld || gone ) { for ( const m of out.children ) m.geometry.dispose(); return weld || out; }
+			weld = out;
+			group.add( weld );
+			return weld;
+		} )();
+		return weldJob;
+	}
+	async function weldBuild( yieldFn, SLICE_MS, useWorker ) {
+		{
 			const out = new THREE.Group();
 			out.name = 'furniture_welded';
 			out.visible = false;
@@ -628,7 +898,7 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 			const tick = async () => { if ( performance.now() - t0 > SLICE_MS ) { await yieldFn(); t0 = performance.now(); } };
 			const keepInst = new Set();
 			const _v = new THREE.Vector3(), _nm = new THREE.Matrix3();
-			for ( const [ mat, E ] of byMat ) {
+			const sameOf = ( E ) => {
 				const names = ( g ) => Object.keys( g.attributes ).filter( a => a === 'position' || a === 'normal' || ( E.keepUv && a === 'uv' ) ).sort().join();
 				const g0 = E.sets[ 0 ].geo, nm0 = names( g0 );
 				const same = E.sets.every( S => names( S.geo ) === nm0 && !! S.geo.index === !! g0.index
@@ -638,8 +908,50 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 						return A.itemSize === B.itemSize && !! A.normalized === !! B.normalized && ! A.isInterleavedBufferAttribute
 							&& A.array.constructor === B.array.constructor && ( a === 'uv' || A.array instanceof Float32Array );
 					} ) );
+				return { g0, nm0, same };
+			};
+			/* FURN_WORKER: every material that welds the straight way is
+			 * written in the worker, in one message; the rest below, here. */
+			const fromWorker = new Map();
+			if ( useWorker ) {
+				const jobs = [], whose = [];
+				for ( const [ mat, E ] of byMat ) {
+					const { g0, nm0, same } = sameOf( E );
+					if ( ! same ) continue;
+					const has = nm0.split( ',' ), uvA = has.includes( 'uv' ) ? g0.attributes.uv : null;
+					const J = { indexed: !! g0.index, normal: has.includes( 'normal' ),
+						uv: uvA ? { type: uvA.array.constructor.name, size: uvA.itemSize } : null, sets: [] };
+					for ( const S of E.sets ) {
+						const k = S.items.length, n = S.geo.attributes.position.count;
+						const M = new Float64Array( k * 16 ), Q = new Float64Array( k * 9 );
+						S.items.forEach( ( it, t ) => { M.set( it.m.elements, t * 16 ); if ( J.normal ) Q.set( _nm.getNormalMatrix( it.m ).elements, t * 9 ); } );
+						J.sets.push( { n, k, M, Q, P: S.geo.attributes.position.array.slice( 0, n * 3 ),
+							N: J.normal ? S.geo.attributes.normal.array.slice( 0, n * 3 ) : null,
+							U: uvA ? S.geo.attributes.uv.array.slice( 0, n * uvA.itemSize ) : null,
+							X: J.indexed ? S.geo.index.array.slice( 0, S.geo.index.count ) : null, xn: J.indexed ? S.geo.index.count : 0 } );
+					}
+					jobs.push( J ); whose.push( [ mat, uvA ] );
+				}
+				if ( jobs.length ) {
+					try {
+						const res = await furnWorkerRun( jobs );
+						res.forEach( ( r, i ) => fromWorker.set( whose[ i ][ 0 ], { r, uvA: whose[ i ][ 1 ] } ) );
+					} catch ( e ) { console.warn( 'furniture weld worker failed, welding here:', e ); }
+				}
+			}
+			for ( const [ mat, E ] of byMat ) {
+				const { g0, nm0, same } = sameOf( E );
 				let geo = null;
-				if ( ! same ) {
+				const W = fromWorker.get( mat );
+				if ( W ) {
+					const { r, uvA } = W;
+					geo = new THREE.BufferGeometry();
+					geo.setAttribute( 'position', new THREE.BufferAttribute( r.pos, 3 ) );
+					if ( r.nor ) geo.setAttribute( 'normal', new THREE.BufferAttribute( r.nor, 3 ) );
+					if ( r.uv ) geo.setAttribute( 'uv', new THREE.BufferAttribute( r.uv, uvA.itemSize, uvA.normalized ) );
+					if ( r.idx ) geo.setIndex( new THREE.BufferAttribute( r.idx, 1 ) );
+					geo.boundingSphere = new THREE.Sphere( new THREE.Vector3( r.sphere[ 0 ], r.sphere[ 1 ], r.sphere[ 2 ] ), r.sphere[ 3 ] );
+				} else if ( ! same ) {
 					// the old way, for this material alone
 					const geos = [];
 					for ( const S of E.sets ) for ( const it of S.items ) {
@@ -706,7 +1018,7 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 					if ( idx ) geo.setIndex( new THREE.BufferAttribute( idx, 1 ) );
 				}
 				if ( ! geo ) { keepInst.add( mat ); continue; }
-				geo.computeBoundingSphere();
+				if ( ! W ) geo.computeBoundingSphere();
 				const mesh = new THREE.Mesh( geo, mat );
 				mesh.name = 'furn_weld_' + mat.name;
 				mesh.castShadow = mesh.receiveShadow = true;
@@ -714,13 +1026,8 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 				out.add( mesh );
 			}
 			out.userData.keepInst = keepInst;
-			// a sync weld got there first, or the level was let go meanwhile
-			if ( weld || gone ) { for ( const m of out.children ) m.geometry.dispose(); return weld || out; }
-			weld = out;
-			group.add( weld );
-			return weld;
-		} )();
-		return weldJob;
+			return out;
+		}
 	}
 	let isWeld = false;
 	// a piece is drawn when it stands, and - on a walk - only if its material would not weld
@@ -736,12 +1043,18 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 		else inst.removeFromParent();
 	};
 	const instFit = () => { if ( ! FURN_GRAPH_OLD ) instIn( ! ( isWeld && weld.userData.keepInst.size === 0 ) ); };
+	// FURN_LEAN: in the graph while drawn, and always if it is its kind's own
+	const seat = lean ? ( q ) => {
+		if ( q.rep ) return;
+		const on = q.mesh.visible;
+		if ( on !== ( q.mesh.parent === inst ) ) { if ( on ) inst.add( q.mesh ); else inst.remove( q.mesh ); }
+	} : () => {};
 	function useWeld( on ) {
 		if ( on ) welded();
 		if ( on === isWeld ) return false;
 		isWeld = on;
 		weld.visible = on;
-		for ( const list of units.values() ) for ( const q of list ) q.mesh.visible = vis( q );
+		for ( const list of units.values() ) for ( const q of list ) { q.mesh.visible = vis( q ); seat( q ); }
 		instFit();
 		return true;
 	}
@@ -756,11 +1069,12 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 		q.s = s;
 		if ( s > 0 ) { q.mesh.matrix.copy( q.base ).scale( _s.setScalar( s ) ); q.mesh.matrixWorldNeedsUpdate = true; }
 		q.mesh.visible = vis( q );
+		seat( q );
 		return true;
 	};
 	const ease = ( t ) => t * t * ( 3 - 2 * t );
 	return {
-		group, heights, units, tris, pieces: [ ...units.values() ].reduce( ( a, l ) => a + l.length, 0 ),
+		group, heights, units, tris, pieces: [ ...units.values() ].reduce( ( a, l ) => a + l.length, 0 ), lean,
 		/* One flat's pieces at dial `amount`: each arrives over the last
 		 * (1 - spread) of its own share, the first pieces first, and leaves
 		 * the same way back. */
@@ -785,6 +1099,7 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 		},
 		welded,
 		weldedAsync,
+		weldBuild,
 		get instanced() { return inst; },
 		/* the pieces in the graph for a compile; call what it returns after */
 		instHold() { if ( inst.parent === group ) return () => {}; instIn( true ); return instFit; },
@@ -799,7 +1114,8 @@ export function buildFurniture( root, lvIndex, mats, onMissing ) {
 		},
 		dispose() {
 			gone = true;
-			for ( const m of inst.children ) m.dispatchEvent( { type: 'dispose' } );
+			if ( lean ) { for ( const list of units.values() ) for ( const q of list ) q.mesh.dispatchEvent( { type: 'dispose' } ); }
+			else for ( const m of inst.children ) m.dispatchEvent( { type: 'dispose' } );
 			for ( const S of sets.values() ) S.geo.dispose();
 			if ( weld ) for ( const m of weld.children ) m.dispatchEvent( { type: 'dispose' } );
 			if ( weld ) for ( const m of weld.children ) m.geometry.dispose();
@@ -838,7 +1154,10 @@ export const LVU = {
 	paper: uniform( new THREE.Vector3( 0.80, 0.78, 0.74 ) ),
 	seed: uniform( 0 ),
 };
-const LV_FLOOR = /^(int_parquet|int_tile_floor|int_tile_grey|int_tile_white|int_marble|int_stone_dark)$/;
+/* (`int_tile_white` is not one: it is the wet rooms' WALL tile, in the bath
+ * kit and since 2026-12-24 in the storeys themselves - as a floor it painted
+ * every bathroom's walls amber in the drawing) */
+const LV_FLOOR = /^(int_parquet|int_tile_floor|int_tile_grey|int_marble|int_stone_dark)$/;
 const LV_GLAZE = /^(int_glass)$/;
 export const classOf = ( name ) => LV_GLAZE.test( name ) ? 'glaze' : LV_FLOOR.test( name ) ? 'floor' : 'arch';
 

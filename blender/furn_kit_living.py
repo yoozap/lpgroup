@@ -1014,14 +1014,19 @@ def b_sofa(kit, w, d, seed, P):
     span = yB - yA
     n = 1 if span < 0.95 else (2 if span < 1.85 else 3)
     mw = span / n
-    # the plinth, 2.5 cm in from the cushions all round
-    kit.add(FAB_W, rbox((0.0, 0.0, pz / 2 + 0.006), (d - 0.05, w - 0.05, pz - 0.012), 0.025, 1, 1, skip=('-z',)), True)
+    # the plinth, 2.5 cm in from the cushions all round, standing ON the
+    # floor: its rounded bottom arris (r 2.5 cm, one facet) starts 0.29 r
+    # over the box's bottom, so the box reaches 7 mm below the floor and its
+    # lowest edge sits at 1 mm (it hung 19 mm over the parquet before)
+    pb = 0.001 - 0.293 * 0.025
+    kit.add(FAB_W, rbox((0.0, 0.0, (pb + pz - 0.006) / 2), (d - 0.05, w - 0.05, pz - 0.006 - pb), 0.025, 1, 1,
+                        skip=('-z',)), True)
     ich = (n - 1) if ch > 0 else 0
     if ch:
         cy = yA + mw * (ich + 0.5)
         ex0, ex1 = x1 - 0.06, x0 + clen - 0.025
-        kit.add(FAB_W, rbox(((ex0 + ex1) / 2, cy, pz / 2 + 0.006), (ex1 - ex0, mw - 0.05, pz - 0.012), 0.025, 1, 1,
-                            skip=('-z',)), True)
+        kit.add(FAB_W, rbox(((ex0 + ex1) / 2, cy, (pb + pz - 0.006) / 2), (ex1 - ex0, mw - 0.05, pz - 0.006 - pb), 0.025,
+                            1, 1, skip=('-z',)), True)
     for i in range(n):
         cy = yA + mw * (i + 0.5)
         sx0 = x0 + bt - 0.04
@@ -1047,9 +1052,58 @@ def b_sofa(kit, w, d, seed, P):
     # a greige throw over the arm away from the chaise
     s = (1 if ch <= 0 else -1) if ch else (1 if rnd.random() < 0.5 else -1)
     if (arm_p if s > 0 else arm_n):
-        tx = x1 - 0.30
-        kit.add(FAB_G, rbox((tx, s * (hw - aw / 2), ah + 0.006), (0.46, aw + 0.03, 0.016), 0.006, 1, 1, skip=('-z',)), True)
-        kit.add(FAB_G, rbox((tx, s * (hw + 0.009), ah - 0.17), (0.46, 0.016, 0.36), 0.006, 1, 1), True)
+        # build 7: a cloth, not two boards - tucked down beside the seat,
+        # over the arm's round top and falling down its outside with a soft
+        # hem (the old one was a flat slab on the arm and a 36 cm plank
+        # standing off its side, and read as a tray)
+        czA = (pz + ah) / 2 - 0.003
+        hzA = (ah - pz + 0.006) / 2
+        arm_throw(kit, FAB_G, x1 - 0.30, s * (hw - aw / 2), s, aw / 2, 0.09, czA, hzA, 0.10, sh, rnd)
+
+
+def arm_throw(kit, mat, tx, cy, s, hy, ry, cz, hz, rz, seat_h, rnd, width=0.46, th=0.010):
+    """A throw over an upholstered arm (rbox centre cy, cz; half sizes hy, hz;
+    rounding ry, rz in y and z), `s` the side the arm is on. A closed thin
+    sheet: rings of (top across x, under across x) along a path in the y-z
+    plane that hugs the arm 5 mm off it: up the inner face from between the
+    seat and the arm, round the elliptic top, down the outer face to a hem
+    0.30 m over the floor with a little flare and a wave. ~240 tris."""
+    c = 0.005 + th / 2
+    Ay, Az = hy - ry, hz - rz
+    ztop = cz + Az
+    path = []                                   # (y, z, ny, nz): point, outward normal
+    for z in (seat_h - 0.06, seat_h + 0.03, (seat_h + ztop) / 2):
+        path.append((cy - s * (hy + c), z, -s, 0.0))
+    NA = 8
+    for k in range(NA + 1):
+        t = math.pi - math.pi * k / NA
+        ex, ez = (ry + c) * math.cos(t), (rz + c) * math.sin(t)
+        nyv, nzv = math.cos(t) / (ry + c), math.sin(t) / (rz + c)
+        L = math.hypot(nyv, nzv) or 1.0
+        path.append((cy + s * (Ay * math.cos(t) + ex), ztop + ez,
+                     s * nyv / L, nzv / L))
+    zh = 0.30
+    for k, z in enumerate((ztop - 0.06, (ztop + zh) / 2, zh + 0.05, zh)):
+        flare = 0.0025 * k * k
+        path.append((cy + s * (hy + c + flare), z, s, 0.0))
+    nX = 4
+    rings = []
+    L = len(path)
+    for i, (py, pz_, ny, nz) in enumerate(path):
+        hang = max(0.0, (ztop - pz_) / (ztop - zh)) if i > L // 2 else 0.0     # 0 on top .. 1 at the hem
+        wid = width * (1.0 + 0.06 * hang)
+        sh = 0.03 * (i / (L - 1) - 0.5)                                         # it crosses the arm on a slant
+        top, bot = [], []
+        for j in range(nX):
+            u = -wid / 2 + wid * j / (nX - 1)
+            wave = 0.012 * hang * math.sin(u / wid * TAU * 1.25 + 0.6)
+            zz = pz_ - 0.015 * hang * (1.0 - (2.0 * u / wid) ** 2)              # the hem dips in the middle
+            for (lst, o) in ((top, th / 2 + wave), (bot, -th / 2 + wave)):
+                lst.append((tx + u + sh, py + ny * o, zz + nz * o))
+        rings.append(top + bot[::-1])
+    side, caps = loft(rings)
+    kit.add(mat, side, True)
+    kit.add(mat, caps, False)
 
 
 def b_loveseat(kit, w, d, seed, P):
@@ -1322,10 +1376,41 @@ def b_kitchen_island(kit, w, d, seed, P):
         for mesh, sm in lathe([(0.0, 0.0), (r, 0.0), (r, 0.018), (r * 0.55, 0.026), (0.0, 0.026)], 8, bxx, byy,
                               split=(1, 2, 3)):
             kit.add('metal_dark', mv(mesh, 0, 0, H + 0.006), sm)
-    for gx in (hx - 0.13, hx + 0.13):
-        kit.add('metal_dark', box((gx - 0.006, -0.35, H + 0.026), (gx + 0.006, 0.35, H + 0.036)), False)
-    for gy in (-0.22, 0.0, 0.22):
-        kit.add('metal_dark', box((hx - 0.22, gy - 0.006, H + 0.026), (hx + 0.22, gy + 0.006, H + 0.036)), False)
+    # build 7: two cast-iron grates as a gas hob has them - each a frame on
+    # four little feet on the glass, with fingers from the frame reaching in
+    # towards every burner and stopping short of its flame ring (they were
+    # five loose bars crossing in a lattice over the caps). ~300 tris
+    za, zb = H + 0.033, H + 0.044                  # the bars, just over the caps
+    burners = ((hx - 0.13, -0.22, 0.05), (hx + 0.13, -0.22, 0.04), (hx, 0.0, 0.065),
+               (hx - 0.13, 0.22, 0.045), (hx + 0.13, 0.22, 0.04))
+    for s in (-1.0, 1.0):
+        gx0, gx1 = sorted((hx + s * 0.006, hx + s * 0.232))
+        gy0, gy1 = -0.345, 0.345
+        e = 0.011
+        for p0, p1 in (((gx0, gy0, za), (gx1, gy0 + e, zb)), ((gx0, gy1 - e, za), (gx1, gy1, zb)),
+                       ((gx0, gy0 + e, za), (gx0 + e, gy1 - e, zb)), ((gx1 - e, gy0 + e, za), (gx1, gy1 - e, zb))):
+            kit.add('metal_dark', box(p0, p1, skip=('-z',)), False)
+        for fx in (gx0 + 0.004, gx1 - 0.018):
+            for fy in (gy0 + 0.004, gy1 - 0.018):
+                kit.add('metal_dark', box((fx, fy, H + 0.006), (fx + 0.014, fy + 0.014, za), skip=('-z', '+z')), False)
+        for (bxx, byy, r) in burners:
+            if not (gx0 - 0.01 <= bxx <= gx1 + 0.01):
+                continue
+            stop = r * 0.55
+            # across from the frame's two long sides, and along from its end
+            if bxx - stop > gx0 + e:
+                kit.add('metal_dark', box((gx0 + e, byy - 0.005, za), (bxx - stop, byy + 0.005, zb), skip=('-z',)), False)
+            if gx1 - e > bxx + stop:
+                kit.add('metal_dark', box((bxx + stop, byy - 0.005, za), (gx1 - e, byy + 0.005, zb), skip=('-z',)), False)
+            if abs(byy) > 0.1:
+                # from the end of the frame and from the cross bar between
+                # the rows, each stopping at the flame ring
+                for y_from, y_to in ((math.copysign(gy1 - e, byy), byy + math.copysign(stop, byy)),
+                                     (math.copysign(0.11 + 0.005, byy), byy - math.copysign(stop, byy))):
+                    a_, b_ = sorted((y_from, y_to))
+                    kit.add('metal_dark', box((bxx - 0.005, a_, za), (bxx + 0.005, b_, zb), skip=('-z',)), False)
+        for yc in (-0.11, 0.11):                   # the cross bars between the rows
+            kit.add('metal_dark', box((gx0 + e, yc - 0.005, za), (gx1 - e, yc + 0.005, zb), skip=('-z',)), False)
     # the hood: a steel cylinder to the ceiling, a dark filter under it
     ceil = P['ceiling']
     for mesh, sm in lathe([(0.16, 1.60), (0.16, ceil - 0.002)], 20, hx, 0.0):

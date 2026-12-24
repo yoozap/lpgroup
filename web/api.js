@@ -23,6 +23,21 @@ export const API = ( ( meta && meta.content.trim() ) || ( local ? LOCAL : '' ) )
 const COMPLEX = 'lp-group-todria-11';
 const STATUS = { free: 'available', reserved: 'reserved', sold: 'sold' };
 
+/* A request that gives up after `ms`. `AbortSignal.timeout` is Safari 16 and
+ * Chrome 103: on an iPhone still on iOS 15 (every iPhone 6s and 7 stops
+ * there), or an Android whose WebView is older, it is not a function - and
+ * calling it threw before the request was made, so the live list never loaded
+ * and EVERY enquiry failed with "we could not send this". Without it, a
+ * controller and a timer do the same. (A browser with no AbortController at
+ * all - older still - is simply not timed out.) */
+function timeout( ms ) {
+	if ( typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ) return AbortSignal.timeout( ms );
+	if ( typeof AbortController === 'undefined' ) return undefined;
+	const c = new AbortController();
+	setTimeout( () => c.abort(), ms );
+	return c.signal;
+}
+
 /* number -> the panel's ids, kept so an enquiry can name the flat it is about */
 const IDS = new Map();
 let COMPLEX_ID = null;
@@ -34,7 +49,7 @@ export async function loadInventory() {
 	if ( ! API ) return null;
 	try {
 		const r = await fetch( `${ API }/en/complexes/${ COMPLEX }/apartments`,
-			{ signal: AbortSignal.timeout( 6000 ), cache: 'no-cache' } );
+			{ signal: timeout( 6000 ), cache: 'no-cache' } );
 		if ( ! r.ok ) return null;
 		const rows = await r.json();
 		if ( ! Array.isArray( rows ) ) return null;
@@ -71,7 +86,7 @@ export async function sendLead( { name, phone, flat, lang, note } ) {
 	if ( document.referrer ) body.referrer = document.referrer.slice( 0, 2000 );
 	const r = await fetch( `${ API }/leads`, {
 		method: 'POST', headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify( body ), signal: AbortSignal.timeout( 15000 ),
+		body: JSON.stringify( body ), signal: timeout( 15000 ),
 	} );
 	if ( ! r.ok ) throw new Error( 'lead ' + r.status );
 	return ( await r.json() ).public_id;

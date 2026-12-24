@@ -195,8 +195,12 @@ h2.hd{
 /* nothing set against it - let the headline take the width it wants */
 .sec-head:not(:has(.lead)) h2.hd{grid-column:1/span 8}
 @media (max-width:900px){
-  /* (the second selector is the rule above, which outranks the first) */
-  .sec-head h2.hd, .sec-head:not(:has(.lead)) h2.hd, .sec-head .lead{grid-column:1/-1}
+  /* (the second rule is the one above, which outranks the first; two rules,
+     not one list: a browser without `:has()` - Safari before 15.4, Chrome
+     before 105 - drops a whole list for the one selector it cannot read, and
+     on a phone the headline and the lead were left in half the width each) */
+  .sec-head h2.hd, .sec-head .lead{grid-column:1/-1}
+  .sec-head:not(:has(.lead)) h2.hd{grid-column:1/-1}
   .sec-head .lead{grid-row:3; margin-top:20px}
   .sec-head .actions{grid-row:4}
 }
@@ -388,7 +392,7 @@ html.scene-wait, html.scene-wait a, html.scene-wait button{cursor:progress}
 #stage.shown{background-image:none !important}
 
 #hero{
-  position:relative; z-index:1; min-height:100svh; min-height:100dvh;
+  position:relative; z-index:1; min-height:100vh; min-height:100svh; min-height:100dvh;
   /* the type is centred down the hero, not stood on its foot */
   display:flex; flex-direction:column; justify-content:center;
   pointer-events:none;                      /* the canvas behind takes the drag */
@@ -1353,7 +1357,7 @@ body.floorview.flatview .planpager{display:none}
    the second row of type cards went the same way. Cut to the phone card's
    own contents, both fit the window whole. */
 @media (min-width:761px) and (max-width:1099px) and (max-height:520px){
-  #typerail, body.floorview.flatview #typerail{max-height:calc(100dvh - var(--head-h) - 20px)}
+  #typerail, body.floorview.flatview #typerail{max-height:calc(100vh - var(--head-h) - 20px); max-height:calc(100dvh - var(--head-h) - 20px)}
   #typerail .thead{margin-top:14px}
   body.floorview.flatview #typerail .thead{margin-top:8px}
   .tcard img{display:none}
@@ -1666,10 +1670,17 @@ body:has(#boot.gone) #stage::after, body:has(#booterr:not(:empty)) #stage::after
 
 /* the request for one flat, over whatever the visitor was looking at */
 #reserve{
-  width:min(440px, calc(100vw - 28px)); max-height:calc(100dvh - 28px); overflow-y:auto;
+  width:min(440px, calc(100vw - 28px)); max-height:calc(100vh - 28px); max-height:calc(100dvh - 28px); overflow-y:auto;
   padding:0; border:0; background:#fdf7ee; color:var(--ink);
 }
 #reserve::backdrop{background:rgba(13,27,48,.72)}
+/* ...and where <dialog> is not known (Safari before 15.4, site.js): opened
+   by hand, so laid over the page and shaded behind by hand too. (The `vh`
+   fallbacks above are for the same browsers: `svh`/`dvh` are Safari 15.4,
+   and a height in them alone left the hero with no height at all.) */
+#reserve.nodlg{display:none; position:fixed; z-index:200; left:50%; top:50%; transform:translate(-50%,-50%); margin:0;
+  box-shadow:0 0 0 100vmax rgba(13,27,48,.72)}
+#reserve.nodlg[open]{display:block}
 #reserve .x{position:absolute; top:10px; right:10px; width:38px; height:38px; border:0; background:transparent; color:var(--ink-50); cursor:pointer; font-size:16px}
 #reserve h3{font-size:1.2rem; text-transform:uppercase; letter-spacing:.06em; padding-right:34px}
 #reserve .rflat{padding:13px 14px; border:1px solid var(--line); font-weight:600; font-size:14px; line-height:1.45}

@@ -219,16 +219,75 @@ def prism(mb, pts, z0, z1, caps=(True, True), sides=True):
 
 
 # ------------------------------------------------------------------ railings
-def rail_run(mb, a, b, y, z):
-    """The baluster railing every balcony on the scheme carries: two flats and
-    a picket run at 89 mm. Local x runs along the railing, y is the face it
-    stands on, z the balcony floor."""
-    mb.box((a, y, z + 1.02), (b, y + 0.05, z + 1.07))
-    mb.box((a, y, z + 0.07), (b, y + 0.04, z + 0.11))
-    n = max(2, int(round((b - a - 0.06) / 0.089)))
-    for k in range(n + 1):
-        x = a + 0.03 + (b - a - 0.06) * k / n
-        mb.box((x - 0.009, y + 0.005, z + 0.09), (x + 0.009, y + 0.022, z + 1.03))
+RAIL_TOP = 1.07       # handrail top over the balcony floor (guard height 1.05-1.10)
+RAIL_TILE = 0.02      # the interior's loggia tiles stand this proud of the slab
+
+
+def rail_run(mb, a, b, y, z, walls=(True, True)):
+    """The picket balustrade every loggia on the scheme carries, built the way
+    a fabricator would: a 50 x 40 handrail tube that runs wall to wall and is
+    fixed to each cheek with a flange plate, 40 x 40 posts at each end and at
+    most 1.25 m apart standing on cover plates on the tiles, a 40 x 20 bottom
+    rail between the posts and 16 mm pickets at 110 mm (a 94 mm gap). The old
+    run was two flats and a picket comb that stopped 3 cm short of both
+    cheeks and stood on nothing.
+
+    Local x runs along the railing between the cheek faces `a` and `b`, y is
+    the line the railing stands on (its street side), z the slab top at the
+    mouth. `walls` (left, right): False where there is no cheek at that end -
+    the end post then carries the handrail on its own. Faces nobody can see
+    (picket ends inside the rails, post tops under the handrail, plates
+    against the wall) are left out, so it costs fewer triangles than the comb
+    it replaces."""
+    zt = z + RAIL_TOP
+    hr0 = zt - 0.040                      # handrail underside
+    yc = y + 0.025                        # the balustrade's centre line
+    # handrail, flange plates on the cheeks
+    ha = a + (0.008 if walls[0] else 0.0)
+    hb = b - (0.008 if walls[1] else 0.0)
+    mb.box((ha, y, hr0), (hb, y + 0.05, zt),
+           tuple(s for s, w in (('-x', walls[0]), ('+x', walls[1])) if w))
+    if walls[0]:
+        mb.box((a, yc - 0.045, hr0 - 0.025), (a + 0.008, yc + 0.045, zt + 0.025), ('-x',))
+    if walls[1]:
+        mb.box((b - 0.008, yc - 0.045, hr0 - 0.025), (b, yc + 0.045, zt + 0.025), ('+x',))
+    # posts: one at each end, clear of the cheek by a hand's width of plate
+    p0 = a + (0.035 if walls[0] else 0.02)
+    p1 = b - (0.035 if walls[1] else 0.02)
+    nseg = max(1, int(math.ceil((p1 - p0) / 1.25 - 1e-6)))
+    posts = [p0 + (p1 - p0) * k / nseg for k in range(nseg + 1)]
+    zf = z + RAIL_TILE
+    for px in posts:
+        mb.box((px - 0.02, yc - 0.02, z), (px + 0.02, yc + 0.02, hr0), ('-z', '+z'))
+        mb.box((px - 0.05, yc - 0.05, zf), (px + 0.05, yc + 0.05, zf + 0.008), ('-z',))
+    # bottom rail and pickets, bay by bay between the posts
+    for k in range(nseg):
+        u, v = posts[k] + 0.02, posts[k + 1] - 0.02
+        mb.box((u, yc - 0.01, zf + 0.085), (v, yc + 0.01, zf + 0.125), ('-x', '+x'))
+        n = max(1, int(math.ceil((v - u) / 0.110 - 1e-6)))
+        for j in range(1, n):
+            x = u + (v - u) * j / n
+            mb.box((x - 0.008, yc - 0.008, zf + 0.125), (x + 0.008, yc + 0.008, hr0),
+                   ('-z', '+z'))
+
+
+def louvre_blade(mb, xin, xout, z, ya, yb, rise=0.080, t=0.008):
+    """One louvre blade across ya..yb: an 8 mm plate whose cheek-side edge
+    (x = xin) stands `rise` higher than its loggia-side edge (x = xout).
+    Its ends die into the stiles, so they are not built."""
+    sec = [(xout, z), (xout, z + t), (xin, z + rise + t), (xin, z + rise)]
+    cx = sum(p[0] for p in sec) / 4.0; cz = sum(p[1] for p in sec) / 4.0
+    for k in range(4):
+        (ax, az), (bx, bz) = sec[k], sec[(k + 1) % 4]
+        q = [(ax, ya, az), (bx, ya, bz), (bx, yb, bz), (ax, yb, az)]
+        # outward: the face's normal must point away from the section's centre
+        e1 = (bx - ax, 0.0, bz - az); e2 = (0.0, yb - ya, 0.0)
+        nrm = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+               e1[0] * e2[1] - e1[1] * e2[0])
+        mx, mz = (ax + bx) / 2 - cx, (az + bz) / 2 - cz
+        if nrm[0] * mx + nrm[2] * mz < 0:
+            q.reverse()
+        mb.quad(*q)
 
 
 def loggia_openings(op):
@@ -283,6 +342,7 @@ _KIT = {}
 
 LG_SPANS = {}        # kit shell name -> its door / window spans
 LG_PLACED = []       # (level, node, origin, t, n, z, kit shell name), Blender local
+LG_FLOOR01 = []      # the bottom row's pale loggia slabs, (p, q) Blender local: kept out of the L01 slab
 
 
 def loggia_module(op, d, kind='res', louvre='', oneway=False, gap=None, back=None, sides=None,
@@ -440,6 +500,9 @@ def loggia_module(op, d, kind='res', louvre='', oneway=False, gap=None, back=Non
         fr.panel(a + .06, b - .06, e - .06, e, d + .04, d + .13, IN)
     for (a, b) in wins:
         fr.panel((a + b) * .5 - .025, (a + b) * .5 + .025, WS + .06, DT - .06, d + .04, d + .12, IN)
+        # the window's outer sill on the low wall, under the frame, with its
+        # drip over the loggia floor (the low wall's top was bare plaster)
+        sill_profile(fr, a, b, 0.06, nose=0.035, horn=0.02, z=WS, yf=d)
     parts['frame'] = bake_bevel(fr.to_object(tag + '_frame', M('frame_bronze'), coll))
     if kind == 'common':
         pb = MB()
@@ -447,18 +510,34 @@ def loggia_module(op, d, kind='res', louvre='', oneway=False, gap=None, back=Non
         parts['parapet'] = bake_bevel(pb.to_object(tag + '_parapet', M('plaster_dark'), coll))
     elif rail:
         r = MB()
-        rail_run(r, 0.03, op - 0.03, 0.12, 0.0)
+        # a cheek the handrail can be fixed to: one that reaches past the
+        # rail line, with no door of a side room opening right there
+        def _wall(sd, cd):
+            de = d if cd is None else min(d, cd)
+            if de < 0.20:
+                return False
+            return not any(q == sd and a < 0.20 for (q, a, b) in sides)
+        rail_run(r, 0.0, op, 0.12, 0.0, walls=(_wall('l', cheeks[0]), _wall('r', cheeks[1])))
         parts['rail'] = r.to_object(tag + '_rail', M('rail_balcony'), coll)
     if louvre:
         lv = MB()
         x0, x1 = (0.004, 0.05) if louvre == 'l' else (op - 0.05, op - 0.004)
         y0, y1 = 0.22, min(d - 0.12, 1.02)
-        lv.box((x0, y0, 0.05), (x1, y0 + 0.04, LOG_H - 0.05))
-        lv.box((x0, y1 - 0.04, 0.05), (x1, y1, LOG_H - 0.05))
-        z = 0.12
-        while z < LOG_H - 0.12:
-            lv.box((x0, y0 + 0.04, z), (x1, y1 - 0.04, z + 0.035))
-            z += 0.085
+        # A framed rain louvre: two stiles, a head and a bottom rail, and
+        # blades pitched at 60 degrees that fall towards the loggia and
+        # overlap, so the screen reads closed from straight on and lets air
+        # through on the slant. (It was a comb of flat 35 mm bars with 50 mm
+        # gaps and no head or foot: the grey cheek showed through every gap.)
+        zb, zh = 0.05, LOG_H - 0.05
+        lv.box((x0, y0, zb), (x1, y0 + 0.04, zh), ('-z', '+z'))
+        lv.box((x0, y1 - 0.04, zb), (x1, y1, zh), ('-z', '+z'))
+        lv.box((x0, y0, zb), (x1, y1, zb + 0.045))
+        lv.box((x0, y0, zh - 0.045), (x1, y1, zh))
+        xin, xout = (x0, x1) if louvre == 'l' else (x1, x0)     # cheek side, loggia side
+        z = zb + 0.06
+        while z + 0.088 < zh - 0.05:
+            louvre_blade(lv, xin, xout, z, y0 + 0.04, y1 - 0.04)
+            z += 0.075
         parts['louvre'] = lv.to_object(tag + '_louvre', M('frame_light'), coll)
     _hide(parts.values())
     _KIT[key] = parts
@@ -467,6 +546,31 @@ def loggia_module(op, d, kind='res', louvre='', oneway=False, gap=None, back=Non
     LG_SPANS[parts['shell'].name] = {'doors': doors, 'wins': wins, 'd': d,
                                      'sides': [(xm, a, b) for (xm, a, b) in side_holes]}
     return parts
+
+
+def sill_profile(mb, x0, x1, back, nose=0.045, horn=0.035, z=0.0, yf=0.0):
+    """A pressed metal sill across an opening x0..x1 whose floor (the hole's
+    bottom in the wall) is at z: its section, in (y into the wall, z), is a
+    top falling 8 degrees from under the frame (`back`) to a 34 mm nose
+    `nose` proud of the wall face, with a 8 mm drip lip under it standing
+    clear of the render. It runs `horn` past each reveal into the render.
+    The bottom and the back stay inside the wall."""
+    prof = [(back, z - 0.006), (back, z + 0.024), (-nose, z + 0.006),
+            (-nose, z - 0.028), (-nose + 0.008, z - 0.028), (-nose + 0.008, z - 0.006)]
+    n = len(prof)
+    xa, xb = x0 - horn, x1 + horn
+    verts = [(xa, yf + y, zz) for (y, zz) in prof] + [(xb, yf + y, zz) for (y, zz) in prof]
+    faces = [tuple(range(n - 1, -1, -1)), tuple(n + k for k in range(n))]
+    for k in range(n):
+        j = (k + 1) % n
+        faces.append((k, j, n + j, n + k))
+    mb.add(verts, faces)
+
+
+def sill_part(w, name, matname, coll, back):
+    sl = MB()
+    sill_profile(sl, 0.0, w, back)
+    return bake_bevel(sl.to_object(name, M(matname), coll), width=0.003)
 
 
 def window_module(w, h, slot=False):
@@ -481,13 +585,18 @@ def window_module(w, h, slot=False):
     tag = 'kit_%s%03dx%03d' % ('sl' if slot else 'wn', int(w * 100 + .5), int(h * 100 + .5))
     parts = {}
     if slot:
-        REV, MULL = 0.06, 0.06
+        # The frame stands 100 mm back in the reveal (it was 60: a window
+        # pressed flat on the gable), and the opening gets the same pressed
+        # sill with a drip as the dark body's windows, in the frame's pale
+        # colour - the slot had none: its reveal lining simply ended at the
+        # wall face.
+        REV, MULL = 0.10, 0.06
         cx = w * 0.5
         sg = MB(); sf = MB(); sm = MB(); rv = MB()
-        rv.panel(0.0, 0.035, 0.0, h, 0.004, REV)
-        rv.panel(w - 0.035, w, 0.0, h, 0.004, REV)
-        rv.panel(0.035, w - 0.035, 0.0, 0.035, 0.004, REV)
+        rv.panel(0.0, 0.035, 0.024, h, 0.004, REV)
+        rv.panel(w - 0.035, w, 0.024, h, 0.004, REV)
         rv.panel(0.035, w - 0.035, h - 0.035, h, 0.004, REV)
+        parts['sill'] = sill_part(w, tag + '_sill', 'frame_light', coll, back=REV + 0.02)
         sg.panel(0.06, cx - MULL / 2, 0.06, h - 0.06, REV + 0.05, REV + 0.07)
         sg.panel(cx + MULL / 2, w - 0.06, 0.06, h - 0.06, REV + 0.05, REV + 0.07)
         sf.panel(0.0, 0.06, 0.0, h, REV, REV + 0.075)
@@ -519,14 +628,14 @@ def window_module(w, h, slot=False):
     f.panel(t + sg_, w - t - sg_, h - t - sg_, h - t, GLASS_Y - 0.012, GLASS_Y + 0.062)
     f.panel(w * .5 - .022, w * .5 + .022, t + sg_, h - t - sg_, GLASS_Y - 0.008, GLASS_Y + 0.058)
     parts['frame'] = bake_bevel(f.to_object(tag + '_frame', M('frame_bronze'), coll))
-    sl = MB()
-    sl.add([(-0.035, -0.030, -0.085), (w + 0.035, -0.030, -0.085),
-            (w + 0.035, WALL_T, -0.085), (-0.035, WALL_T, -0.085),
-            (-0.035, -0.030, -0.045), (w + 0.035, -0.030, -0.045),
-            (w + 0.035, WALL_T, -0.018), (-0.035, WALL_T, -0.018)],
-           [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6),
-            (3, 0, 4, 7), (1, 2, 6, 5)])
-    parts['sill'] = bake_bevel(sl.to_object(tag + '_sill', M('plaster_dark'), coll))
+    # The outer sill: a pressed aluminium sill in the frame's colour, tucked
+    # under the frame's bottom member, falling 8 degrees to the street and
+    # standing 45 mm proud of the render with a drip nose, so rain leaves the
+    # wall below instead of running down it. It reaches 35 mm into the render
+    # past each reveal. (It was a 30 mm plaster wedge that fell 40 degrees,
+    # 3 cm proud, with no drip, and its top stood 18-45 mm under the frame:
+    # a slot of shadow under every window.)
+    parts['sill'] = sill_part(w, tag + '_sill', 'frame_bronze', coll, back=y0 + 0.02)
     _hide(parts.values())
     _KIT[key] = parts
     return parts
@@ -1469,6 +1578,7 @@ def build_storey(lev_id, z, data_lev, colls, meta):
             # its top was 6 mm under the office floor - inside Draco's 5 mm
             # position step, so in places one floor over the other. 3 cm now.
             floors[blk].box((p[0], p[1], z - 0.35), (q[0], q[1], z - (0.03 if oneway else 0.0)))
+            LG_FLOOR01.append((p, q))
         meta['recess'].append((lev_id, blk, r))
     for (x0, y0, x1, y1, ra, rb) in piers:
         # inset by a cheek on the sides the two loggias open from
@@ -1517,6 +1627,7 @@ def build_blocks():
              'Aw': collection('blockA'), 'Bw': collection('blockB')}
     meta = {'wn': 0, 'lg': 0, 'recess': [], 'wnx': 0, 'l01_oneway': 0, 'l01_gaps': []}
     storeys = {}
+    del LG_FLOOR01[:]
     for (lev_id, z, data_lev) in FACADE_LEVELS:
         obs, Op, recs = build_storey(lev_id, z, data_lev, colls, meta)
         storeys[lev_id] = (z, Op, recs)
@@ -1527,7 +1638,7 @@ def build_blocks():
             pod = clean_poly(LEVELS['L00']['outline']['outline'])
             for ob in obs:
                 cut = MB()
-                prism(cut, [B(p) for p in pod], GROUND_H - 0.40, CEIL_CLEAR_L00)
+                prism(cut, [B(p) for p in _inset_ortho(pod, 0.02)], GROUND_H - 0.40, CEIL_CLEAR_L00)
                 cut_away(ob, cut)
         print('[blocks] %s z=%.1f  recesses %d' % (lev_id, z, len(recs)))
 
@@ -1547,7 +1658,16 @@ def build_blocks():
             prism(mb, [B(p) for p in pts], GROUND_H - 0.35, GROUND_H - 0.001)
         ob = mb.to_object('%s_slab_L01' % blk, M('plaster_dark'), colls[blk + 'w'])
         cut = MB()
-        prism(cut, [B(p) for p in pod], GROUND_H - 0.40, CEIL_CLEAR_L00)
+        # (the step from +4.45 to +4.55 is kept 2 cm inside the outline: on
+        # it, it stood in the podium wall's face and the two fought in dark
+        # specks along the top of the plinth under the tower)
+        prism(cut, [B(p) for p in _inset_ortho(pod, 0.02)], GROUND_H - 0.40, CEIL_CLEAR_L00)
+        # ...and none under the bottom row's loggias, where the pale loggia
+        # slab is the soffit: both undersides were at +4.45 and fought in
+        # jagged dark stairs over every loggia of the north cantilever and
+        # over the C1 and C2 doors
+        for (p, q) in LG_FLOOR01:
+            cut.box((p[0], p[1], GROUND_H - 0.40), (q[0], q[1], GROUND_H + 0.05))
         # ...and none at all over the cores (halls, stairwells, lift shafts):
         # the interior carries the L01 floor there, 0.30 thick where a flight
         # shows its edge, and a car rides through (CONTRACT "Heights")
@@ -1624,7 +1744,12 @@ def build_blocks():
         cut_away(ob, cut)
     par = {'A': MB(), 'B': MB()}
     light = {'A': MB(), 'B': MB()}
+    # the roof's metalwork in the window frames' bronze: the counter-flashing
+    # over the membrane's upturn round every parapet, the stair heads' doors,
+    # the joint's cover - one node a block, no material the tower lacks
+    bronze = {'A': MB(), 'B': MB()}
     PT = 0.30
+    FL0, FL1, FLD = TOP_Z + 0.30, TOP_Z + 0.36, 0.015
     for i in range(len(Rp)):
         a, b = Rp[i], Rp[(i + 1) % len(Rp)]
         axis = 'x' if abs(a[1] - b[1]) < 1e-3 else 'y'
@@ -1640,8 +1765,18 @@ def build_blocks():
                 blk = block_of(0.5 * (u + v))
                 y0 = a[1]; y1 = a[1] - n[1] * PT
                 par[blk].box((u, -y0, TOP_Z), (v, -y1, ROOF_Z - 0.08))
-                par[blk].box((u - (0.04 if u == lo else 0), -(y0 + n[1] * 0.05), ROOF_Z - 0.08),
-                             (v + (0.04 if v == hi else 0), -(y0 - n[1] * (PT + 0.04)), ROOF_Z))
+                ea, eb = u - (0.04 if u == lo else 0), v + (0.04 if v == hi else 0)
+                par[blk].box((ea, -(y0 + n[1] * 0.05), ROOF_Z - 0.08),
+                             (eb, -(y0 - n[1] * (PT + 0.04)), ROOF_Z))
+                # the coping's drip lips, both sides, standing clear of the
+                # render so the water drops off instead of streaking the face
+                par[blk].box((ea, -(y0 + n[1] * 0.05), ROOF_Z - 0.115),
+                             (eb, -(y0 + n[1] * 0.038), ROOF_Z - 0.08), ('+z',))
+                par[blk].box((ea, -(y0 - n[1] * (PT + 0.04)), ROOF_Z - 0.115),
+                             (eb, -(y0 - n[1] * (PT + 0.028)), ROOF_Z - 0.08), ('+z',))
+                # the membrane turned up the parapet's inner face to 300 and
+                # a metal counter-flashing over its top edge
+                bronze[blk].box((u, -y1, FL0), (v, -(y1 - n[1] * FLD), FL1))
         else:
             lo, hi = sorted((a[1], b[1]))
             c = a[0]
@@ -1651,6 +1786,11 @@ def build_blocks():
             mb.box((c, -(lo + PT), TOP_Z), (x1, -(hi - PT), ROOF_Z - 0.08))
             mb.box((c + n[0] * 0.05, -(lo + PT), ROOF_Z - 0.08),
                    (c - n[0] * (PT + 0.04), -(hi - PT), ROOF_Z))
+            mb.box((c + n[0] * 0.05, -(lo + PT), ROOF_Z - 0.115),
+                   (c + n[0] * 0.038, -(hi - PT), ROOF_Z - 0.08), ('+z',))
+            mb.box((c - n[0] * (PT + 0.04), -(lo + PT), ROOF_Z - 0.115),
+                   (c - n[0] * (PT + 0.028), -(hi - PT), ROOF_Z - 0.08), ('+z',))
+            bronze[blk].box((x1, -(lo + PT), FL0), (x1 - n[0] * FLD, -(hi - PT), FL1))
     # joint filler in the parapet
     for (yf, inward) in ((-1.75, 1), (18.25, -1)):
         par['B'].box((JOINT_X - JOINT_GAP - 0.01, -(yf + inward * 0.22), TOP_Z),
@@ -1660,6 +1800,8 @@ def build_blocks():
         if light[blk].f:
             light[blk].to_object('%s_gable_parapet' % blk, M('plaster_light'), colls[blk + 'w'])
     heads = {'A': MB(), 'B': MB()}
+    hdoor = bronze
+    pave = {'A': MB(), 'B': MB()}
     for h in R.get('stair_heads', []):
         o = h['polygon']['outline']
         xs = [p[0] for p in o]; ys = [p[1] for p in o]
@@ -1667,15 +1809,129 @@ def build_blocks():
         x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
         # keep it 5 cm inside the facade planes it touches
         x1 = min(x1, 82.75 - 0.35); x0 = max(x0, -0.25 + 0.35)
-        heads[blk].box((x0, -y0, TOP_Z), (x1, -y1, h.get('z_top', HEAD_Z)))
-        heads[blk].box((x0 - 0.06, -(y0 - 0.06), h.get('z_top', HEAD_Z) - 0.08),
-                       (x1 + 0.06, -(y1 + 0.06), h.get('z_top', HEAD_Z)))
+        zt = h.get('z_top', HEAD_Z)
+        # the head's walls; its roof-side face (Blender -y) is left for
+        # head_door, which builds it round the door opening
+        door = head_door(hdoor[blk], heads[blk], pave[blk], h, x0, x1, y1, zt)
+        heads[blk].box((x0, -y0, TOP_Z), (x1, -y1, zt), ('-y',) if door else ())
+        heads[blk].box((x0 - 0.06, -(y0 - 0.06), zt - 0.08),
+                       (x1 + 0.06, -(y1 + 0.06), zt))
+    roof_joint(heads['B'], bronze['B'])
     for blk in ('A', 'B'):
         heads[blk].to_object('%s_stairhead' % blk, M('plaster_dark'), colls[blk + 'w'])
+        # the doors, the flashing and the joint's cover; the pavers in the
+        # loggias' concrete: no material the tower lacks
+        if bronze[blk].f:
+            bronze[blk].to_object('%s_roof_metal' % blk, M('frame_bronze'), colls[blk + 'w'])
+        if pave[blk].f:
+            pave[blk].to_object('%s_roof_pavers' % blk, M('concrete_loggia'), colls[blk + 'w'])
     print('[blocks] windows %d  loggias %d  kit sources %d' % (meta['wn'], meta['lg'], len(_KIT)))
     print('[blocks] L01: %d one-way loggias, doorways %s, %d windows added on the sheet\'s glazed runs'
           % (meta['l01_oneway'], meta['l01_gaps'], meta['wnx']))
     return colls, storeys, meta
+
+
+def head_door(dm, wm, pm, h, x0, x1, y1, zt):
+    """The roof door of a stair head, on its face towards the roof (plan
+    +y), over the part of the head the core's lifts and flights leave free
+    (the landing the stair arrives on). Built as a joiner would hang it, not
+    stuck on the face: the head's wall is built here round a real opening
+    with 120 mm plaster reveals; in it a 60 x 70 mm steel frame whose outer
+    face is set 30 mm back from the wall face, and a 50 mm leaf sitting
+    inside the frame with 3 mm gaps and its face 12 mm behind the frame's
+    (the rebate), three hinges on the knuckle line, a lever on a rose at
+    1.05 m. Its sill stands on a 150 mm upstand as a roof door has; a
+    concrete step in front of it and a pad of 600 mm pavers on the membrane
+    where the door lets out. (It was a frame, a leaf and a canopy stuck on
+    the plaster face, the leaf standing proud of the wall like a sign.)
+    Returns False (and builds nothing) where the free run is too short, and
+    the caller then closes the face itself."""
+    env = (LEVELS['L10'].get('core_summary') or {}).get(h.get('core'), {}).get('envelope')
+    free = [(x0, x1)]
+    if env:
+        free = [(x0, max(x0, env[0])), (min(x1, env[2]), x1)]
+    a, b = max(free, key=lambda r: r[1] - r[0])
+    if b - a < 1.3:
+        return False
+    xm = 0.5 * (a + b)
+    W, H, UP = 1.0, 2.0, 0.15          # clear leaf, over the 150 upstand
+    FR, FD = 0.06, 0.07                # frame face width, frame depth
+    SET = 0.03                         # frame's outer face behind the wall face
+    REV = 0.12                         # reveal depth (the wall is solid here)
+    z0 = TOP_Z + UP                    # sill / opening bottom
+    ol, orr = xm - W / 2 - FR, xm + W / 2 + FR   # the structural opening
+    ot = z0 + H + FR
+    yf = -y1                           # Blender y of the face; out is -y, in is +y
+    # the wall face round the opening (left, right, over, and under: the upstand)
+    wm.quad((x0, yf, TOP_Z), (ol, yf, TOP_Z), (ol, yf, zt), (x0, yf, zt))
+    wm.quad((orr, yf, TOP_Z), (x1, yf, TOP_Z), (x1, yf, zt), (orr, yf, zt))
+    wm.quad((ol, yf, ot), (orr, yf, ot), (orr, yf, zt), (ol, yf, zt))
+    wm.quad((ol, yf, TOP_Z), (orr, yf, TOP_Z), (orr, yf, z0), (ol, yf, z0))
+    # the reveals (jambs, head, and the upstand's top as the sill)
+    yr = yf + REV
+    wm.quad((ol, yr, ot), (ol, yf, ot), (ol, yf, z0), (ol, yr, z0))        # faces +x
+    wm.quad((orr, yf, ot), (orr, yr, ot), (orr, yr, z0), (orr, yf, z0))    # faces -x
+    wm.quad((ol, yr, ot), (orr, yr, ot), (orr, yf, ot), (ol, yf, ot))      # faces -z
+    wm.quad((ol, yf, z0), (orr, yf, z0), (orr, yr, z0), (ol, yr, z0))      # faces +z
+    # the frame: two jambs and a head, 60 x 70, outer face SET behind the wall
+    fy0, fy1 = yf + SET, yf + SET + FD
+    dm.box((ol, fy0, z0), (ol + FR, fy1, ot), ('+y', '-x', '-z'))
+    dm.box((orr - FR, fy0, z0), (orr, fy1, ot), ('+y', '+x', '-z'))
+    dm.box((ol + FR, fy0, ot - FR), (orr - FR, fy1, ot), ('+y', '+z', '-x', '+x'))
+    # the leaf, 50 thick, its face 12 mm behind the frame's (in the rebate),
+    # 3 mm clear of the jambs and the head; its back is never seen
+    g = 0.003
+    ly0 = fy0 + 0.012
+    dm.box((ol + FR + g, ly0, z0 + 0.008), (orr - FR - g, ly0 + 0.05, ot - FR - g), ('+y',))
+    # hinges on the knuckle line at the left jamb: three 100 mm knuckles
+    hx = ol + FR
+    for hz in (z0 + 0.25, z0 + 1.05, z0 + H - 0.25):
+        dm.cyl((hx, fy0 + 0.004, hz - 0.05), (hx, fy0 + 0.004, hz + 0.05), 0.008, seg=6, caps=True)
+    # lever on a rose, latch side, at 1.05 m over the floor inside
+    lx = orr - FR - 0.07
+    zh = z0 + 1.05
+    dm.box((lx - 0.025, ly0 - 0.008, zh - 0.025), (lx + 0.025, ly0, zh + 0.025), ('+y',))
+    dm.box((lx - 0.009, ly0 - 0.055, zh - 0.009), (lx + 0.009, ly0 - 0.008, zh + 0.009), ('+y',))
+    dm.box((lx - 0.13, ly0 - 0.075, zh - 0.010), (lx + 0.009, ly0 - 0.055, zh + 0.010))
+    # (no canopy: the head is 2.4 m over the roof and the opening reaches
+    # 2.21 of it - the coping's 60 mm overhang is the door's drip)
+    # the step in front of the upstand (the head's plaster)
+    wm.box((ol - 0.14, yf - 0.32, TOP_Z), (orr + 0.14, yf, z0 - 0.005), ('+y', '-z'))
+    # pavers: a 4 x 2 pad of 600 slabs, 40 thick, 10 mm joints, from the step out
+    for i in range(-2, 2):
+        for j in range(2):
+            px = xm + i * 0.61 + 0.005
+            py = yf - 0.33 - j * 0.61
+            pm.box((px, py - 0.60, TOP_Z), (px + 0.60, py, TOP_Z + 0.04), ('-z',))
+    return True
+
+
+def roof_joint(k, c):
+    """The i|k expansion joint across the roof as it is built: the roof's
+    membrane turned up a 150 mm kerb on each block's side of the gap and a
+    folded metal cover over both, 40 mm down-stands, between the parapets:
+    kerbs into `k` (plaster), cover into `c` (bronze). (The roof's two slabs
+    just stopped at a black slit.)"""
+    R = LEVELS['ROOF']
+    Rp = clean_poly(R['outline']['outline'])
+    # the tower's depth at the joint: the two x-runs that cross it
+    cross = []
+    for i in range(len(Rp)):
+        a, b = Rp[i], Rp[(i + 1) % len(Rp)]
+        if abs(a[1] - b[1]) < 1e-3 and min(a[0], b[0]) < JOINT_X < max(a[0], b[0]):
+            cross.append(a[1])
+    if len(cross) != 2:
+        return
+    ya, yb = min(cross) + 0.30, max(cross) - 0.30          # inside the parapets
+    for s in (-1, 1):
+        u = JOINT_X + s * JOINT_GAP
+        v = JOINT_X + s * (JOINT_GAP + 0.10)
+        k.box((min(u, v), -yb, TOP_Z), (max(u, v), -ya, TOP_Z + 0.15), ('-z',))
+    cw = JOINT_GAP + 0.10 + 0.03
+    c.box((JOINT_X - cw, -yb, TOP_Z + 0.15), (JOINT_X + cw, -ya, TOP_Z + 0.158))
+    for s in (-1, 1):
+        x = JOINT_X + s * cw
+        c.box((min(x, x - s * 0.004), -yb, TOP_Z + 0.11), (max(x, x - s * 0.004), -ya, TOP_Z + 0.15), ('+z',))
 
 
 def _core_zones():
@@ -1709,6 +1965,27 @@ def _core_zones():
             x0, x1 = max(x0, hx0), min(x1, hx1); y0, y1 = max(y0, hy0), min(y1, hy1)
             if x1 - x0 > 0.05 and y1 - y0 > 0.05:
                 out.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    return out
+
+
+def _inset_ortho(pts, d):
+    """An axis-aligned polygon (plan frame) moved `d` inwards on every edge."""
+    pts = clean_poly(pts)
+    n = len(pts)
+    s = 1 if _area(pts) > 0 else -1
+    lines = []
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        L = math.hypot(dx, dy)
+        nx, ny = -s * dy / L * d, s * dx / L * d          # inward
+        lines.append(('y', a[1] + ny) if abs(dy) < 1e-6 else ('x', a[0] + nx))
+    out = []
+    for i in range(n):
+        l0, l1 = lines[i - 1], lines[i]
+        x = l0[1] if l0[0] == 'x' else l1[1]
+        y = l0[1] if l0[0] == 'y' else l1[1]
+        out.append((x, y))
     return out
 
 

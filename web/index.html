@@ -88,13 +88,37 @@
      painted, or at once if the scene is started first (the loader at the foot
      of the page). -->
 <script>
+/* CAN THIS BROWSER RUN THE SCENE AT ALL? Asked here, in plain ES5, before a
+ * byte of it is fetched - because the answer used to be found out the hard
+ * way: on a browser without import maps (Safari before 16.4 - every iPhone 8
+ * and X, which stop at iOS 16 - and Chrome before 89) `three/webgpu` is a bare
+ * name with nowhere to go, app.js never ran, and the page was left with the
+ * still, a ring turning on the building for ever and a "View in 3D" button
+ * that turned when it was pressed and never stopped. three r186 itself needs
+ * the same generation (its builds use class static blocks: Safari 16.4,
+ * Chrome 94, Firefox 93), so one test answers for both. A browser that says
+ * no keeps the whole sales page - the text, the flats, the forms, the still -
+ * fetches none of the scene's four megabytes, and is told in one line that
+ * the 3D view is not available on it (the loader at the foot of the page).
+ * WebGL 2 is only asked whether it exists, not made: making a context costs
+ * time on every visit, and one that exists and fails is app.js' to report
+ * (`phoneNo3d`). `?no3d=1` plays the "no" here. */
+window.__can3d = ( function () {
+	try {
+		if ( /[?&]no3d=1/.test( location.search ) ) return false;
+		if ( ! window.fetch || ! window.Promise ) return false;
+		if ( ! ( window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports( 'importmap' ) ) ) return false;
+		if ( ! navigator.gpu && typeof WebGL2RenderingContext === 'undefined' ) return false;
+		return true;
+	} catch ( e ) { return false; }
+} )();
 /* app.js' own `IS_PHONE`, known before anything is fetched. */
 window.__phone = ! /[?&]tier=full/.test( location.search ) && ( /[?&]phone=1/.test( location.search ) || /Mobi|Android|iPhone|iPad/i.test( navigator.userAgent )
 	|| ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
 	|| ( /Macintosh/.test( navigator.userAgent ) && navigator.maxTouchPoints > 1 ) );
 window.__sceneMods = ["./vendor/three-min/build/three.webgpu.js", "./vendor/three-min/build/three.core.js", "./app.js", "./sky.js", "./materials.js", "./vendor/three-min/build/three.tsl.js", "./vendor/three-min/examples/jsm/loaders/GLTFLoader.js", "./vendor/three-min/examples/jsm/utils/BufferGeometryUtils.js", "./vendor/three-min/examples/jsm/utils/SkeletonUtils.js", "./vendor/three-min/examples/jsm/loaders/DRACOLoader.js", "./vendor/three-min/examples/jsm/controls/OrbitControls.js", "./vendor/three-min/examples/jsm/controls/TransformControls.js", "./vendor/three-min/examples/jsm/lights/SunLight.js", "./vendor/three-min/examples/jsm/lights/SunLightShadow.js", "./vendor/three-min/examples/jsm/lights/SunLightNode.js", "./vendor/three-min/examples/jsm/lights/SunShadowNode.js", "./vendor/three-min/examples/jsm/tsl/display/GTAONode.js", "./vendor/three-min/examples/jsm/tsl/display/TRAANode.js", "./vendor/three-min/examples/jsm/tsl/utils/TAAUtils.js", "./vendor/three-min/examples/jsm/tsl/display/BloomNode.js", "./vendor/three-min/examples/jsm/tsl/display/ChromaticAberrationNode.js"];
 window.__sceneFetch = function () {
-if ( window.__sceneFetched ) return; window.__sceneFetched = true;
+if ( window.__sceneFetched || ! window.__can3d ) return; window.__sceneFetched = true;
 window.__sceneMods.forEach( function ( h ) { var l = document.createElement( 'link' ); l.rel = 'modulepreload'; l.href = h; document.head.appendChild( l ); } );
 window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 	var o = { loaded: 0, total: 0 };
@@ -111,20 +135,39 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 		|| ( navigator.maxTouchPoints > 1 && Math.min( screen.width, screen.height ) < 820 )
 		|| ( /Macintosh/.test( ua ) && navigator.maxTouchPoints > 1 ) );
 	window.__glbThin = thin;
-	var first = split ? ( thin ? './scene-street-m.glb' : './scene-street.glb' ) : './scene.glb';
-	var p = fetch( first ).then( async function ( r ) {
+	/* ...and a phone that cannot run WebAssembly is sent the same two files
+	 * with nothing to decode (-p, tools/phone_glb.mjs): the very numbers the
+	 * Draco decoder would have handed back, as plain arrays. Draco without
+	 * WebAssembly is its JavaScript fallback, and a browser without one has
+	 * no JIT either - measured in a JIT-less Chrome, the two files took 6.2
+	 * and 3.0 s to decode, and as plain arrays 0.1 and 0.03. The price is on
+	 * the wire: 2.2 MB each gzipped (nginx.conf), where the Draco files are
+	 * 1.0 and 0.9 - 2.6 MB more, which a phone that would otherwise decode
+	 * for nine seconds is glad to pay, and one with a working WebAssembly is
+	 * not (brotli would make it 1.0 and 1.4 MB, 0.75 more). `?glbplain=1`
+	 * sends them to any phone - the A/B for one that has WebAssembly but
+	 * runs it slowly - and `?glbplain=0` to none. */
+	var plain = thin && phone && ( /[?&]glbplain=1/.test( location.search )
+		|| ( typeof WebAssembly !== 'object' && ! /[?&]glbplain=0/.test( location.search ) ) );
+	window.__glbPlain = plain;
+	var first = split ? ( plain ? './scene-street-p.glb' : thin ? './scene-street-m.glb' : './scene-street.glb' ) : './scene.glb';
+	/* (read a chunk at a time with plain promises, not `async`/`await`: this
+	 * whole script must PARSE on any browser, or the page's own test above
+	 * and `__phone` go with it) */
+	var p = fetch( first ).then( function ( r ) {
 		if ( ! r.ok ) throw new Error( first + ' ' + r.status );
 		o.total = + ( r.headers.get( 'content-length' ) || 0 );
-		if ( ! r.body ) return r.arrayBuffer();
+		if ( ! r.body || ! r.body.getReader ) return r.arrayBuffer();
 		var parts = [], rd = r.body.getReader();
-		for ( ;; ) {
-			var step = await rd.read();
-			if ( step.done ) break;
-			parts.push( step.value ); o.loaded += step.value.byteLength;
-		}
-		var all = new Uint8Array( o.loaded ), at = 0;
-		for ( var i = 0; i < parts.length; i ++ ) { all.set( parts[ i ], at ); at += parts[ i ].byteLength; }
-		return all.buffer;
+		var pump = function () {
+			return rd.read().then( function ( step ) {
+				if ( ! step.done ) { parts.push( step.value ); o.loaded += step.value.byteLength; return pump(); }
+				var all = new Uint8Array( o.loaded ), at = 0;
+				for ( var i = 0; i < parts.length; i ++ ) { all.set( parts[ i ], at ); at += parts[ i ].byteLength; }
+				return all.buffer;
+			} );
+		};
+		return pump();
 	} );
 	p.progress = o;
 	/* The neighbourhood (scene-hood.glb, tools/split_glb.py) is not in the
@@ -132,7 +175,7 @@ window.__glb = /glbpre=0/.test( location.search ) ? null : ( function () {
 	 * takes bandwidth from it, and app.js folds it in behind the first frame
 	 * (`loadHood`). On a fast link it is usually here before the veil lifts. */
 	if ( split ) window.__glbHood = p.then( function () {
-		return fetch( ! thin ? './scene-hood.glb' : phone ? './scene-hood-m.glb' : './scene-hood-t.glb' ).then( function ( r ) {
+		return fetch( ! thin ? './scene-hood.glb' : plain ? './scene-hood-p.glb' : phone ? './scene-hood-m.glb' : './scene-hood-t.glb' ).then( function ( r ) {
 			if ( ! r.ok ) throw new Error( 'scene-hood.glb ' + r.status );
 			return r.arrayBuffer();
 		} );
@@ -794,14 +837,49 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 <script>
 ( function () {
 	var done = false;
+	/* The scene cannot be had here: the still and the hero stay, the button
+	 * and the entrances go, and one quiet line says so - what app.js'
+	 * `phoneNo3d` does when a start throws on a phone, here for a browser
+	 * that could not even begin (the head's `__can3d`), or whose modules did
+	 * not load or did not run. site.js is told (`lp:failed`, and
+	 * `__no3dShown` for a page that asks later), so whatever was asked of the
+	 * scene falls back to the page. ES5 throughout: this is the script that
+	 * has to work where the scene does not. */
+	function no3d( why ) {
+		var H = document.documentElement.classList;
+		H.remove( 'scene-boot' ); H.remove( 'scene-wait' ); H.add( 'scene-idle' ); H.add( 'scene-off' );
+		var b = document.getElementById( 'go3d' );
+		if ( b && ! document.getElementById( 'no3d' ) ) {
+			var n = document.createElement( 'p' );
+			n.id = 'no3d';
+			n.innerHTML = '<span lang="ka">3D ხედი ამ ბრაუზერში მიუწვდომელია.</span><span lang="en">3D view is unavailable in this browser.</span>';
+			b.parentNode.parentNode.insertBefore( n, b.parentNode.nextSibling );
+		}
+		if ( ! window.__no3dShown && window.console ) console.warn( '3D view unavailable: ' + why );
+		window.__no3dShown = why || true;
+		try { dispatchEvent( new Event( 'lp:failed' ) ); } catch ( e ) {}
+	}
 	function go( quiet ) {
+		if ( ! window.__can3d ) return no3d( 'this browser cannot run the scene' );
 		var H = document.documentElement.classList;
 		// asked for by a person: the button turns, also when the quiet start is already under way
 		if ( quiet !== true && H.contains( 'scene-idle' ) ) { H.remove( 'scene-idle' ); H.add( 'scene-boot' ); }
 		if ( done ) return; done = true;
 		window.__sceneFetch();                 // the model and the modules, if they are not on their way yet
 		var s = document.createElement( 'script' ); s.type = 'module'; s.src = './app.js';
+		/* A module graph that did not come (`error`), or came and did not run
+		 * to its end - a syntax this browser does not have, a name the import
+		 * map did not resolve, a throw at the top of a module: then `load`
+		 * still fires, but app.js' last line (`__appRan`) never did. */
+		s.onerror = function () { no3d( 'app.js did not load' ); };
+		s.onload = function () { if ( ! window.__appRan ) no3d( 'app.js did not run' ); };
 		document.head.appendChild( s );
+	}
+	if ( ! window.__can3d ) {
+		window.__sceneGo = go;
+		if ( document.getElementById( 'go3d' ) ) no3d( 'this browser cannot run the scene' );
+		else addEventListener( 'DOMContentLoaded', function () { no3d( 'this browser cannot run the scene' ); } );
+		return;
 	}
 	/* A tap on the building that arrives before the scene does is kept and
 	 * played again once the scene is up - that tap is what started it, and

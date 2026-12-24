@@ -16,6 +16,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
+import { SunShadowNode } from 'three/addons/lights/SunShadowNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -131,6 +132,7 @@ function bootlog() {
 	try {
 		const d = window.__device && window.__device(), q = window.__density && window.__density();
 		if ( d ) t += '\n' + d.backend + ' · ' + ( d.gpu || '?' ) + ' · ' + d.cores + ' cores · ' + ( d.memory || '?' ) + ' GB · ' + d.tier
+			+ ( d.js ? ' · JS ' + d.js + '/ms' + ( d.weak ? ' · weak' : '' ) : '' )
 			+ '\nscreen ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio + ' · display ' + ( d.displayMs || 0 ).toFixed( 1 ) + ' ms';
 		if ( q ) t += '\ndrawing ' + q.mpx + ' Mpx (pr ' + q.pr + ', rung ' + q.step + ') · ' + ( bootlog.fps || 0 ) + ' fps';
 	} catch ( e ) {}
@@ -378,7 +380,7 @@ function phoneNo3d() {
 	return true;
 }
 const DEVICE = { tier: 'full', why: [], backend: '', gpu: '', cores: navigator.hardwareConcurrency || 0,
-	memory: navigator.deviceMemory || 0, rungs: false, mobile: false, pinned: __q.get( 'tier' ) || ( PIN.low ? 'low' : null ) };
+	memory: navigator.deviceMemory || 0, rungs: false, mobile: false, weak: false, js: 0, pinned: __q.get( 'tier' ) || ( PIN.low ? 'low' : null ) };
 /* A phone or a tablet, beyond the low tier's rungs: its screen is 3x and
  * hand-sized, so the frame is asked for at 2x at most (the third is a
  * megapixel and a half nobody can see at arm's length), and the ladder
@@ -515,7 +517,7 @@ function plainKeyMemo( renderer ) {
 	if ( ! R || typeof R.createRenderObject !== 'function' ) return;
 	const make = R.createRenderObject;
 	let done = false;
-	const memo = new WeakMap();
+	const memo = new WeakMap(), shadowMemo = new WeakMap();
 	const hash = ( str, h ) => { for ( let i = 0; i < str.length; i ++ ) h = ( Math.imul( h, 31 ) + str.charCodeAt( i ) ) | 0; return h; };
 	R.createRenderObject = function ( ...a ) {
 		const ro = make.apply( this, a );
@@ -526,8 +528,25 @@ function plainKeyMemo( renderer ) {
 				proto.getMaterialCacheKey = function () {
 					const m = this.material, o = this.object;
 					if ( o.skeleton || o.isBatchedMesh || o.morphTargetInfluences ) return orig.call( this );
-					let e = memo.get( m );
-					if ( ! e || e.v !== m.version ) {
+					/* The sun's map draws every caster through ONE material,
+					 * which three dresses for each caster in turn - its side,
+					 * its alpha test, its position node - without a new
+					 * version. So that material's part is worked out per
+					 * CASTER (the material three is dressing it for), or the
+					 * first caster's side was every caster's key. */
+					const src = m.isShadowPassMaterial ? this.renderer._currentSourceMaterial : null;
+					let e;
+					if ( src ) {
+						let per = shadowMemo.get( m );
+						if ( ! per ) shadowMemo.set( m, per = new WeakMap() );
+						e = per.get( src );
+						if ( ! e || e.v !== m.version || e.sv !== src.version ) {
+							const k = orig.call( { object: { receiveShadow: false }, material: m, renderer: this.renderer,
+								clippingContextCacheKey: '', context: { id: 0 }, getGeometryCacheKey: () => '' } );
+							per.set( src, e = { v: m.version, sv: src.version, k } );
+						}
+					} else e = memo.get( m );
+					if ( ! src && ( ! e || e.v !== m.version ) ) {
 						const k = orig.call( { object: { receiveShadow: false }, material: m, renderer: this.renderer,
 							clippingContextCacheKey: '', context: { id: 0 }, getGeometryCacheKey: () => '' } );
 						memo.set( m, e = { v: m.version, k } );
@@ -543,12 +562,91 @@ function plainKeyMemo( renderer ) {
 		return ro;
 	};
 }
+/* Every frame three walks the WHOLE scene to bring each world matrix up to
+ * date - and the scene's own matrix is automatic, so every walk is a forced
+ * one: one matrix product an object, hidden or not. On a phone that is the
+ * street's ~130 shown meshes and the ~3000 a prebuilt storey, its furniture
+ * and the picking quads hold out of sight - 3-5 ms of every frame at the
+ * phone's script speed (CPU-throttled rig, 2026-12-23), the largest single
+ * line in its frame. A hidden object is not drawn, so its matrix is not
+ * needed for the frame: the walk here stops at a hidden branch, and the
+ * branch is walked, forced, on the frame it is shown again - the matrices
+ * it is drawn with are the ones three's walk would have left. What else
+ * reads a hidden object's matrix (a ray at the picking quads, a box round
+ * a group) gets the branches skipped since the last walk brought up to date
+ * first (`worldFresh`), by three's own routine. Phones only; `?vismat=0`. */
+let worldFresh = () => {};
+function phoneWorld( scene ) {
+	const O3 = Object.getPrototypeOf( THREE.Scene.prototype ).updateMatrixWorld;
+	if ( typeof O3 !== 'function' || O3 !== THREE.Object3D.prototype.updateMatrixWorld ) return;
+	let skipped = [];
+	const walk = ( o, force ) => {
+		if ( o.matrixAutoUpdate ) o.updateMatrix();
+		if ( o.matrixWorldNeedsUpdate || force ) {
+			if ( o.matrixWorldAutoUpdate === true ) {
+				if ( o.parent === null ) o.matrixWorld.copy( o.matrix );
+				else o.matrixWorld.multiplyMatrices( o.parent.matrixWorld, o.matrix );
+			}
+			o.matrixWorldNeedsUpdate = false;
+			force = true;
+		}
+		const ch = o.children;
+		for ( let i = 0, l = ch.length; i < l; i ++ ) {
+			const c = ch[ i ];
+			if ( c.visible === false ) { c.__mwSkip = true; skipped.push( c ); continue; }
+			let f = force;
+			if ( c.__mwSkip ) { c.__mwSkip = false; f = true; }
+			if ( c.updateMatrixWorld !== O3 ) c.updateMatrixWorld( f );   // a camera, a skinned mesh: their own
+			else walk( c, f );
+		}
+	};
+	scene.updateMatrixWorld = function ( force ) { skipped = []; walk( this, force ); };
+	worldFresh = () => {
+		if ( ! skipped.length ) return;
+		const s = skipped; skipped = [];
+		for ( const c of s ) if ( c.__mwSkip && c.parent ) { c.__mwSkip = false; c.updateMatrixWorld( true ); }
+	};
+	const R = THREE.Raycaster.prototype;
+	for ( const k of [ 'intersectObject', 'intersectObjects' ] ) {
+		const was = R[ k ];
+		R[ k ] = function ( ...a ) { worldFresh(); return was.apply( this, a ); };
+	}
+	const B = THREE.Box3.prototype, sfo = B.setFromObject;
+	B.setFromObject = function ( ...a ) { worldFresh(); return sfo.apply( this, a ); };
+}
 function plainShadows( renderer ) {
 	const was = renderer._getShadowNodes;
 	if ( typeof was !== 'function' ) return;
 	const none = { colorNode: null, depthNode: null, positionNode: null };
 	renderer._getShadowNodes = function ( material ) {
 		return plainSet.has( material ) ? none : was.call( this, material );
+	};
+	/* The sun's map draws every caster through ONE material of three's, and
+	 * three copies each caster's `alphaTest` onto it - a setter that bumps
+	 * the material's version whenever the value crosses zero. The glass, the
+	 * frames and the storeys' faded surfaces cut at 0.5 and the walls, the
+	 * crowns and the ground do not, so the map went cut, uncut, cut... and the
+	 * version climbed sixty times a redraw: every render object of the
+	 * map then saw a new version and had its whole key worked out again,
+	 * twelve thousand times in five seconds of walking (profiled 2026-12-23).
+	 * A plain caster casts through that material's own black, alpha one,
+	 * which no alpha test can cut: for it the value is stored as three would
+	 * store it, and the version left alone. Each render object is still made
+	 * with its own caster's value, so the programs are the ones three picks;
+	 * any other caster goes through three's setter as before. */
+	const SN = THREE.ShadowNode && THREE.ShadowNode.prototype, gsm = SN && SN.getShadowMaterial;
+	if ( typeof gsm !== 'function' || __q.get( 'shadowat' ) === '0' ) return;
+	let d = null;
+	for ( let p = THREE.Material.prototype; p && ! d; p = Object.getPrototypeOf( p ) ) d = Object.getOwnPropertyDescriptor( p, 'alphaTest' );
+	if ( ! d || ! d.get || ! d.set ) return;
+	const R = renderer;
+	SN.getShadowMaterial = function () {
+		const m = gsm.call( this );
+		if ( m && ! Object.prototype.hasOwnProperty.call( m, 'alphaTest' ) ) Object.defineProperty( m, 'alphaTest', {
+			configurable: true, enumerable: false, get: d.get,
+			set( v ) { const src = R._currentSourceMaterial; if ( src && plainSet.has( src ) ) this._alphaTest = v; else d.set.call( this, v ); },
+		} );
+		return m;
 	};
 }
 /* ...and the storey's clipping plane. three writes the plane's uniform block
@@ -558,6 +656,49 @@ function plainShadows( renderer ) {
  * geometry under each clipping group, in the sun's map as well. Named for
  * what it is (how many planes), the text is the same text and the backend,
  * which keys a shader on its text, links it once. */
+/* The sun's map is sampled some forty times in every lit shader (the soft
+ * filter's taps, in each cascade), each tap a texture node of its own, and on
+ * WebGL every one of them is "updated" once PER OBJECT per frame - to say
+ * that the map is upside down, which a depth map always is, and to work out
+ * a uv matrix the shadow taps never read. Forty calls an object, ~3000 a
+ * hero frame and ~9000 on foot, at a phone's script speed. A tap with no uv
+ * matrix of its own on a depth texture has nothing left to say once it has
+ * said it, and until its texture changes it is skipped (three's own update,
+ * once; `?depthtap=0`). WebGL phones only. */
+function phoneDepthTaps() {
+	const TN = THREE.TextureNode && THREE.TextureNode.prototype;
+	if ( ! TN || typeof TN.update !== 'function' || typeof TN.getUpdateType !== 'function' || ! THREE.NodeUpdateType ) return;
+	const up = TN.update, gut = TN.getUpdateType, NONE = THREE.NodeUpdateType.NONE;
+	TN.getUpdateType = function ( f ) {
+		return this.__said !== undefined && this.__said === this.value ? NONE : gut.call( this, f );
+	};
+	TN.update = function ( f ) {
+		const r = up.call( this, f );
+		const t = this.value;
+		this.__said = t && t.isDepthTexture === true && this._matrixUniform === null && this._flipYUniform !== null
+			&& this._flipYUniform.value === true ? t : undefined;
+		return r;
+	};
+}
+/* ...and the sun's own numbers - its bias, its filter's radius, the map's
+ * size, the shadow's strength - are read off the light by reference nodes
+ * that three also updates once PER OBJECT, a dozen-odd of them on every lit
+ * object, for a value that is the light's and so the same for every object
+ * of one render. A reference to a FIXED object (not "this object" or "this
+ * object's material", which do change from one object to the next) is read
+ * once a render on a WebGL phone, by three's own routine; `?refonce=0`. */
+function phoneRefOnce() {
+	const RN = THREE.ReferenceNode && THREE.ReferenceNode.prototype;
+	if ( ! RN || typeof RN.update !== 'function' ) return;
+	const up = RN.update;
+	RN.update = function ( f ) {
+		if ( this.object !== null && this.object !== undefined && f && typeof f.renderId === 'number' ) {
+			if ( this.__rid === f.renderId && this.__ro === this.object ) return;
+			this.__rid = f.renderId; this.__ro = this.object;
+		}
+		return up.call( this, f );
+	};
+}
 function plainClipNames( renderer ) {
 	const backend = renderer.backend, make = backend && backend.createNodeBuilder;
 	if ( typeof make !== 'function' ) return;
@@ -642,6 +783,69 @@ if ( PLAIN ) try {
  * draws the sun map once. A neighbourhood that has not arrived by then
  * (`HOOD_EARLY_WAIT`) comes in afterwards as it always did.
  * `?oneopen=0|1`. */
+/* A bounding box or sphere is three calls a vertex the way three works it out
+ * (`fromBufferAttribute` - `getX`, `getY`, `getZ` - then `expandByPoint`, then
+ * `distanceToSquared`), and with no JIT to fold them away every one is paid
+ * for: profiled in a JIT-less Chrome (the owner's iPhone runs its JavaScript
+ * as slowly), 2.1 s of the 12 between the tap and the first frame were the
+ * welded meshes' boxes and spheres - the trees' tiles in the weld, the
+ * tower's box for the storey cut, and every sphere the first frame sorts by.
+ * Here the same two passes read the array straight: the same minimum and
+ * maximum, the centre halfway between them, the largest squared distance
+ * from it - the same arithmetic in the same order, so the same numbers (a
+ * zero's sign apart, which no consumer of a box can tell). Anything that is
+ * not a plain, unnormalised xyz array - interleaved, morphed, a GL buffer -
+ * goes to three's own. WebGL 2 phones only; `?fastbounds=0`. */
+if ( PLAIN && __q.get( 'fastbounds' ) !== '0' ) {
+	const G = THREE.BufferGeometry.prototype, box0 = G.computeBoundingBox, sphere0 = G.computeBoundingSphere;
+	const plainXYZ = ( g ) => {
+		const p = g.attributes.position;
+		// (a half-float attribute keeps its bits in a Uint16Array: three's own reads those)
+		return p && p.isBufferAttribute && ! p.isInterleavedBufferAttribute && ! p.isGLBufferAttribute && ! p.isFloat16BufferAttribute
+			&& p.itemSize === 3 && ! p.normalized && ! g.morphAttributes.position ? p : null;
+	};
+	// min x y z, max x y z of the first n points of a
+	const B = new Float64Array( 6 );
+	const boxOf = ( a, n ) => {
+		let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = - Infinity, y1 = - Infinity, z1 = - Infinity;
+		for ( let i = 0, e = n * 3; i < e; i += 3 ) {
+			const x = a[ i ], y = a[ i + 1 ], z = a[ i + 2 ];
+			if ( x < x0 ) x0 = x;
+			if ( x > x1 ) x1 = x;
+			if ( y < y0 ) y0 = y;
+			if ( y > y1 ) y1 = y;
+			if ( z < z0 ) z0 = z;
+			if ( z > z1 ) z1 = z;
+		}
+		B[ 0 ] = x0; B[ 1 ] = y0; B[ 2 ] = z0; B[ 3 ] = x1; B[ 4 ] = y1; B[ 5 ] = z1;
+	};
+	G.computeBoundingBox = function () {
+		const p = plainXYZ( this );
+		if ( ! p ) return box0.call( this );
+		if ( this.boundingBox === null ) this.boundingBox = new THREE.Box3();
+		boxOf( p.array, p.count );
+		this.boundingBox.min.set( B[ 0 ], B[ 1 ], B[ 2 ] );
+		this.boundingBox.max.set( B[ 3 ], B[ 4 ], B[ 5 ] );
+	};
+	G.computeBoundingSphere = function () {
+		const p = plainXYZ( this );
+		if ( ! p ) return sphere0.call( this );
+		if ( this.boundingSphere === null ) this.boundingSphere = new THREE.Sphere();
+		const a = p.array, n = p.count;
+		boxOf( a, n );
+		// Box3.getCenter: an empty box's centre is the origin
+		const empty = B[ 3 ] < B[ 0 ] || B[ 4 ] < B[ 1 ] || B[ 5 ] < B[ 2 ];
+		const cx = empty ? 0 : ( B[ 0 ] + B[ 3 ] ) * 0.5, cy = empty ? 0 : ( B[ 1 ] + B[ 4 ] ) * 0.5, cz = empty ? 0 : ( B[ 2 ] + B[ 5 ] ) * 0.5;
+		let r2 = 0;
+		for ( let i = 0, e = n * 3; i < e; i += 3 ) {
+			const dx = cx - a[ i ], dy = cy - a[ i + 1 ], dz = cz - a[ i + 2 ];
+			const d = dx * dx + dy * dy + dz * dz;
+			if ( d > r2 ) r2 = d;
+		}
+		this.boundingSphere.center.set( cx, cy, cz );
+		this.boundingSphere.radius = Math.sqrt( r2 );
+	};
+}
 const ONE_OPEN = __q.has( 'oneopen' ) ? __q.get( 'oneopen' ) === '1' : ( FORCE_GL && IS_PHONE );
 const HOOD_EARLY_WAIT = 2500;
 const ONE_OPEN_PREWARM_MS = + ( __q.get( 'prewarmms' ) || 1200 );
@@ -660,6 +864,28 @@ if ( CLIP_SHARE && THREE.ClippingNode ) {
 				out.element( i ).assign( positionView.dot( plane.xyz ).sub( plane.w ).negate() );
 			} );
 		} )();
+	};
+}
+/* THE SUN MAP'S COLOUR, WHICH NOTHING READS. The sun's shadow is two
+ * cascades side by side in one atlas - 4096 x 2048 at a phone's 2048 - and
+ * three gives that render target a colour texture beside its depth, RGBA8 by
+ * default: 32 MB of GPU memory, cleared and written every time the map is
+ * drawn, that no shader ever samples (the PCF filter reads the DEPTH texture;
+ * only a VSM map would read the colour, and this one is not). Measured on the
+ * WebGL 2 phone path (every allocation tallied, 2026-12-23): 64 of the
+ * hero's 99 MB of textures were this map. As one red byte a texel it is 8 MB:
+ * the depth, the filter and the picture are the same to the bit, and a cheap
+ * 3 GB phone - which gives a tab well under a gigabyte for everything - has
+ * 24 MB more to spend. WebGL 2 phones only (a WebGPU pipeline is keyed on its
+ * attachments' formats, and a desk was not measured short); `?shadowr8=0|1`. */
+const SHADOW_R8 = __q.has( 'shadowr8' ) ? __q.get( 'shadowr8' ) === '1' : ( FORCE_GL && IS_PHONE );
+if ( SHADOW_R8 && SunShadowNode && typeof SunShadowNode.prototype.setupRenderTarget === 'function' ) {
+	const make = SunShadowNode.prototype.setupRenderTarget;
+	SunShadowNode.prototype.setupRenderTarget = function ( shadow, builder ) {
+		const r = make.call( this, shadow, builder );
+		const t = r && r.shadowMap && r.shadowMap.texture;
+		if ( t ) { t.format = THREE.RedFormat; t.type = THREE.UnsignedByteType; }
+		return r;
 	};
 }
 /* When a finger last moved the page. A phone's first act is to scroll, and
@@ -682,6 +908,61 @@ async function scrollRest() {
 	const t0 = performance.now();
 	while ( performance.now() - lastScrollAt < 250 && performance.now() - t0 < 4000 )
 		await new Promise( ( r ) => setTimeout( r, 80 ) );
+}
+/* A FLOOR FOR WEAK PHONES. The phone path above is tuned on the owner's
+ * iPhone 17: a fast GPU behind very slow JavaScript (no JIT). The phones it
+ * must also hold are the other kind - a 2-3 GB Android on a Mali-G52 or an
+ * Adreno 5xx, a webview inside a social app - where the GPU and the memory
+ * run out first. What the scene holds on that path was tallied off every
+ * WebGL allocation (2026-12-23, 402x874 at the phone's 1.5x): ~350 MB on the
+ * street and ~400 MB in a flat, of which the sun's map is 40 MB, the 4x MSAA
+ * frame 36, the bloom chain 6, the geometry 75-90 on the GPU and 100-145 more
+ * in JS, and a 3 GB phone gives a tab well under a gigabyte for all of that
+ * and the page. So a WebGL 2 phone that SAYS it is weak - 2 GB or less
+ * (`deviceMemory`, Android only), a GPU family of that class by name, a
+ * texture limit under 8192 - opens a step lower: the sun's map at half its
+ * side (the shadows stay, softer), no bloom (the neon's glow), and the
+ * phone's frame at three quarters, where the ladder would only have taken it
+ * after a run of missed frames (`phoneLow`). About 60 MB less and 44% fewer
+ * pixels to shade. The owner's phone says none of these things (Safari gives
+ * no memory, names every GPU "Apple GPU", and offers 16384), so its picture
+ * is the one it has. A ~20 ms count of plain arithmetic is taken as well and
+ * reported (`__device().js`, the boot log): slow JavaScript is that phone's
+ * whole difference and is not a reason for a worse picture on its own, but
+ * one far below it (a sixth of the owner's phone) is counted as weak too -
+ * never behind an Apple GPU. (Under Chrome's CPU throttle the count is
+ * erratic, 400-6000 at 40x, so the rigs pin it with `?weak=1`.) `?weak=0|1` pins it. WebGL 2 phones only. */
+const WEAK_GPU = /Mali-(4\d\d|T\d|(G31|G51|G52|G57)\b)|Adreno \(TM\) ([2-5]\d\d|6[01]\d)\b|PowerVR|SGX|GE8\d\d\d|Vivante|VideoCore|Tegra/i;
+const WEAK_JS = + ( __q.get( 'weakjs' ) || 2000 );     // loop steps a millisecond (jitless Chrome on this Mac: 42000; the owner's phone, by its 3e7 loop, ~12000)
+function jsBench() {
+	let best = 0, x = 1.5;
+	const a = new Float32Array( 256 );
+	for ( let rep = 0; rep < 3; rep ++ ) {
+		const t0 = performance.now();
+		let n = 0, t = t0;
+		while ( t - t0 < 6 ) {
+			for ( let i = 0; i < 500; i ++ ) { x = x * 1.0000001 + ( i & 7 ); a[ i & 255 ] = x; }
+			n += 500; t = performance.now();
+		}
+		best = Math.max( best, n / ( t - t0 ) );
+	}
+	return a[ 3 ] > - 1 ? Math.round( best ) : 0;
+}
+function weakLook() {
+	if ( ! ( FORCE_GL && IS_PHONE ) || DEVICE.pinned === 'full' ) return;
+	const why = [];
+	try { DEVICE.js = jsBench(); } catch ( e ) {}
+	if ( DEVICE.memory && DEVICE.memory <= 2 ) why.push( DEVICE.memory + ' GB' );
+	if ( DEVICE.gpu && WEAK_GPU.test( DEVICE.gpu ) ) why.push( 'GPU ' + DEVICE.gpu.replace( /^ANGLE \(|\)$/g, '' ).slice( 0, 40 ) );
+	if ( texLimit && texLimit < 8192 ) why.push( 'textures to ' + texLimit );
+	// (never on an Apple GPU: that is the owner's phone's case - slow script, fast GPU - and a number taken in 18 ms may be unlucky)
+	if ( DEVICE.js && DEVICE.js < WEAK_JS && ! /apple/i.test( DEVICE.gpu ) ) why.push( 'JS ' + DEVICE.js + '/ms' );
+	DEVICE.weak = __q.has( 'weak' ) ? __q.get( 'weak' ) === '1' : why.length > 0;
+	if ( DEVICE.weak ) {
+		DEVICE.why.push( 'weak: ' + ( why.join( ', ' ) || 'pinned' ) );
+		if ( PHONE_STEADY && ! __q.get( 'phonepr' ) ) phoneLow = true;
+	}
+	console.info( 'device: JS ' + DEVICE.js + ' steps/ms' + ( DEVICE.weak ? ', weak (' + ( why.join( ', ' ) || 'pinned' ) + ')' : '' ) );
 }
 let floorMiss = 0;
 function deviceRungs( why ) {
@@ -1454,6 +1735,21 @@ async function init() {
 	 * adapter behind it - ask the backend what it turned out to be. */
 	DEVICE.backend = renderer.backend.isWebGLBackend ? 'webgl2' : 'webgpu';
 	if ( PLAIN_SHARE && renderer.backend.isWebGLBackend ) plainClipNames( renderer );
+	/* Every target the frame draws into - the scene's pass, the bloom chain,
+	 * the baked sky - is half-float, and WebGL 2 may only draw into one where
+	 * the device offers `EXT_color_buffer_float` (or its half-float cousin).
+	 * Nearly every WebGL 2 phone does; an old Mali or a GPU on a blocklisted
+	 * driver may not, and there nothing throws: each target is simply
+	 * incomplete, and the canvas came up BLACK over the still, live and
+	 * answering the finger. Such a phone is told the 3D view is unavailable
+	 * instead (`phoneNo3d`, through init's catch) and keeps its still. */
+	if ( PHONE_SAFE() && renderer.backend.isWebGLBackend ) {
+		const gl = renderer.backend.gl;
+		if ( gl && ! gl.getExtension( 'EXT_color_buffer_float' ) && ! gl.getExtension( 'EXT_color_buffer_half_float' ) )
+			throw new Error( 'this GPU cannot draw into half-float targets (no EXT_color_buffer_float)' );
+	}
+	if ( FORCE_GL && IS_PHONE && renderer.backend.isWebGLBackend && __q.get( 'depthtap' ) !== '0' ) try { phoneDepthTaps(); } catch ( e ) {}
+	if ( FORCE_GL && IS_PHONE && renderer.backend.isWebGLBackend && __q.get( 'refonce' ) !== '0' ) try { phoneRefOnce(); } catch ( e ) {}
 	if ( FORCE_GL && IS_PHONE && __q.get( 'keymemo' ) !== '0' ) try { plainKeyMemo( renderer ); } catch ( e ) {}
 	try {
 		const dv = renderer.backend.device, gl = renderer.backend.gl;
@@ -1465,6 +1761,7 @@ async function init() {
 		const gl = renderer.backend.gl, ext = gl && gl.getExtension( 'WEBGL_debug_renderer_info' );
 		if ( ext ) DEVICE.gpu = gl.getParameter( ext.UNMASKED_RENDERER_WEBGL );
 	} catch ( e ) {}
+	weakLook();
 	window.__device = () => ( { ...DEVICE, why: DEVICE.why.slice(), steps: STEPS.slice(),
 		displayMs: + dispIv.toFixed( 2 ), ceilMs: + frameCeil().toFixed( 2 ) } );
 	console.info( 'device: ' + DEVICE.backend + ', ' + ( DEVICE.gpu || 'gpu unnamed' ) + ', ' + DEVICE.cores + ' cores, '
@@ -1472,6 +1769,7 @@ async function init() {
 		+ ( DEVICE.why.length ? ' (' + DEVICE.why.join( '; ' ) + ')' : '' ) );
 
 	scene = new THREE.Scene();
+	if ( IS_PHONE && __q.get( 'vismat' ) !== '0' ) try { phoneWorld( scene ); } catch ( e ) {}
 	clock = new THREE.Clock();
 
 	camera = new THREE.PerspectiveCamera( FOV_Y, FRAME_AR, 0.25, 2600 );
@@ -1571,7 +1869,7 @@ async function init() {
 	 * soffits and window reveals came back as stairs. Quality here is
 	 * nearly free in a way that per-frame quality never is. */
 	// a weak device (`deviceLook`) takes half the map unless `?shadow=` says otherwise
-	const shadowPx = DEVICE.tier === 'low' && ! __q.get( 'shadow' ) ? Math.min( SHADOW_PX, 2048 ) : SHADOW_PX;
+	const shadowPx = DEVICE.tier === 'low' && ! __q.get( 'shadow' ) ? Math.min( SHADOW_PX, DEVICE.weak ? 1024 : 2048 ) : SHADOW_PX;
 	sun.shadow.mapSize.set( shadowPx, shadowPx );
 	if ( sun.shadow.camera ) { sun.shadow.camera.near = 1; sun.shadow.camera.far = SHADOW_FAR; }
 	sun.shadow.bias = -0.00022;
@@ -1989,6 +2287,8 @@ async function prebuild( lateStreet ) {
 		 * so no two of them ever hold the gatherer at once. */
 		streetLateBring( lateStreet );
 		const hood = lvWarm = lvWarm.then( () => loadHood() ).catch( () => {} );
+		if ( PREBUILD_ONE ) lvWarm = lvWarm.then( () => prebuildWarmOne( [ 'L06', 'cores', 'L00' ] ) )
+			.catch( ( e ) => console.warn( 'prebuild: the shared warm did not run:', e ) );
 		const storey = lvPrewarm();
 		// ...the ground floor's hall, which every street door opens on, and the walk's engine
 		const hall = lvPart( 'L00' ).then( ( P ) => lvFurn( P ), () => null );
@@ -2026,6 +2326,86 @@ async function prebuild( lateStreet ) {
 		invalidate( 4 );
 		console.info( 'prebuild: ' + ( progs() - p0 ) + ' shader stages in ' + Math.round( performance.now() - t0 ) + ' ms and ' + ( ( __perf.rendered || 0 ) - f0 ) + ' frames (' + T.join( ', ' ) + ')' + ( whole ? '' : ' - given up on, the rest is built as it is met' ) );
 	}
+}
+/* PREBUILD_ONE: the storey, the cores, the hall and the storey's furniture
+ * warmed TOGETHER, in one place in the line (`lvWarm`), instead of four warms
+ * one after another. Each was three frames drawn for nobody and a wait for
+ * its programs to link - 0.6-0.75 s apiece for the three with programs of
+ * their own, at a phone's speed, and nearly all of it waiting: their programs
+ * now link side by side, behind the same three frames. What is shown is what
+ * the four showed (the parts whole, the furniture one piece a shader and its
+ * walk weld), and the materials are then marked warm, so the parts' own warms,
+ * still in the line behind this one, find nothing to do. Nothing waits on a
+ * part that fails or a storey without furniture. OFF since 2026-12-24: an
+ * independent measure found no gain in it (7.2/9.1 s without, 9.5/9.3 s
+ * with) and one 1.7-2.3 s task where the lots' longest was 1.1-1.5 s.
+ * `?prebuildone=1` turns it on. */
+const PREBUILD_ONE = __q.get( 'prebuildone' ) === '1';   // off: measured no gain, one 2 s task (`?prebuildone=1`)
+async function prebuildWarmOne( names ) {
+	const t0 = performance.now(), f0 = __perf.rendered || 0;
+	const parts = [];
+	for ( const n of names ) {
+		const P = lvParts.get( n );
+		// a part asked for after this was queued is in the map by now (see `prebuild`)
+		if ( ! P ) continue;
+		const got = await Promise.race( [ P.shell, P.ready ] ).catch( () => null );
+		if ( got && P.group && P.state !== 'gone' ) parts.push( P );
+	}
+	const furn = [];
+	for ( const P of parts ) {
+		if ( P.name === 'cores' || ! P.furnBuilt ) continue;
+		const F = await P.furnBuilt.catch( () => null );
+		if ( ! F || P.state === 'gone' ) continue;
+		const W = await lvFurnWeld( F ).catch( () => null );
+		if ( W ) furn.push( { P, F, W } );
+	}
+	if ( ! prebuilding || ! parts.length ) return;
+	const tReady = performance.now(), fReady = __perf.rendered || 0;
+	pipesGather();
+	const undo = [], partMats = [], furnMats = [];
+	for ( const P of parts ) {
+		const was = P.group.visible;
+		P.warming = true;
+		for ( const o of P.group.children ) if ( o.isMesh ) partMats.push( o.material );
+		undo.push( () => { P.warming = false; if ( P.state !== 'in' ) P.group.visible = was; } );
+	}
+	// the furniture as `lvFurnCompile` shows it behind the street
+	for ( const { P, F, W } of furn ) {
+		const gWas = P.group.visible, wWas = W.visible;
+		const show = [ ...new Set( [ ...furnWarmSet( F.reps ), ...W.children ] ) ];
+		const kids = [ ...new Set( [ ...F.reps, ...W.children ] ) ], was = kids.map( o => o.visible );
+		for ( const o of kids ) o.visible = false;
+		const instBack = F.instHold ? F.instHold() : () => {};
+		W.visible = true;
+		for ( const o of show ) o.visible = true;
+		for ( const o of F.instanced.children ) furnMats.push( o.material );
+		undo.unshift( () => {
+			W.visible = wWas;
+			kids.forEach( ( o, i ) => { o.visible = was[ i ]; } );
+			instBack();
+			if ( P.state !== 'in' || ! ( lvOpen === P.name && sceneNo === 2 ) ) P.group.visible = gWas;
+		} );
+	}
+	for ( const P of parts ) P.group.visible = true;
+	const drawn = async ( n ) => {
+		const r0 = __perf.rendered || 0;
+		for ( let i = 0; i < 240 && ( __perf.rendered || 0 ) < r0 + n; i ++ ) { invalidate( 2 ); await nextFrame(); }
+	};
+	try {
+		await drawn( 1 );
+		shadowDirty();
+		await drawn( 2 );
+		await pipesSettled();
+	} finally {
+		for ( const u of undo ) u();
+		shadowDirty();
+		invalidate( 2 );
+	}
+	for ( const m of partMats ) lvWarmed.add( m );
+	for ( const m of furnMats ) lvFurnWarmed.add( m.uuid );
+	console.info( 'prebuild: one warm for ' + parts.map( P => P.name ).join( ', ' ) + ( furn.length ? ' and the furniture of ' + furn.map( x => x.P.name ).join( ', ' ) : '' )
+		+ ' - ' + ( ( __perf.rendered || 0 ) - fReady ) + ' frames and ' + Math.round( performance.now() - tReady ) + ' ms, after '
+		+ ( fReady - f0 ) + ' frames and ' + Math.round( tReady - t0 ) + ' ms waiting for them' );
 }
 /* ...and what it built is KEPT. three.js counts the users of every program,
  * pipeline and built shader and lets one go with its last user - and a storey
@@ -2577,6 +2957,54 @@ function hoodWeld( gltf ) {
 	gltf.scene.removeFromParent();         // the husk, now empty of meshes
 	hoodFolded = true;
 }
+/* ...and a desk's, in slices (2026-12-23): the weld was one 60-90 ms task
+ * about a second after the veil, the frame that should have been drawn in
+ * the middle of it a stutter on the hero's first sweep. The same weld, the
+ * same calls in the same order, a material at a time with the thread handed
+ * back every `HOOD_SLICE` ms - and nothing of it on screen until it is all
+ * done: the husk is hidden and every piece the weld puts into `groups.main`
+ * is held hidden until the caller lets them out together, so the city
+ * still arrives in one frame (a little later than the single task put it).
+ * `?hoodslice=0`. */
+const HOOD_SLICE = IS_PHONE ? 0 : + ( __q.get( 'hoodslice' ) ?? 12 );
+const hoodSlices = [];
+/* (the thread is handed back for a task, not for a whole frame: a frame per
+ * 12 ms slice put the city in twice as late on a desk, and ran each slice
+ * in the frame's own task) */
+const hoodYield = () => new Promise( ( r ) => setTimeout( r, 0 ) );
+const HOOD_MAP_WAIT = 800;
+async function hoodWeldSliced( gltf ) {
+	const mapsIn = loadMapSet( 'hood' );
+	applyMaterials( gltf.scene, sceneMaterials );
+	const was = gltf.scene.visible;
+	gltf.scene.visible = false;
+	scene.add( gltf.scene );
+	gltf.scene.updateMatrixWorld( true );
+	const before = new Set( groups.main.children ), held = [];
+	const hold = () => {
+		for ( const o of groups.main.children ) if ( ! before.has( o ) && o.visible ) { o.visible = false; held.push( o ); before.add( o ); }
+	};
+	let t = performance.now();
+	const lap = () => { const n = performance.now(); hoodSlices.push( Math.round( n - t ) ); t = n; };
+	hoodSlices.length = 0;
+	await batchInto( gltf.scene, { main: true }, { ms: HOOD_SLICE, wait: async () => { hold(); lap(); await hoodYield(); t = performance.now(); } } );
+	hold();
+	lap();
+	gltf.scene.removeFromParent();
+	gltf.scene.visible = was;
+	hoodFolded = true;
+	/* ...and its maps put on the GPU a frame apart before it is let out: the
+	 * first frame that drew the neighbourhood also decoded and uploaded them,
+	 * a 24 ms share of a 106 ms task. A map that has not landed by then is
+	 * uploaded by the frame that first meets it, as before. */
+	await Promise.race( [ mapsIn, new Promise( ( r ) => setTimeout( r, HOOD_MAP_WAIT ) ) ] );
+	for ( const t of Object.values( maps ) ) {
+		if ( ! t || ! t.userData || t.userData.interior !== 'hood' || ! t.image || ! t.image.width ) continue;
+		try { renderer.initTexture( t ); } catch ( e ) { break; }
+		await nextFrame();
+	}
+	return held;
+}
 /* A phone's first frame, without the third of the street nobody is looking
  * at yet. Every material in the shot is a shader built on the main thread
  * and two or three pipelines compiled by the driver before the veil can
@@ -2654,7 +3082,15 @@ function loadHood() {
 			scene.traverse( ( o ) => { if ( o.isMesh && o.material ) known.add( o.material ); } );
 			const before = new Set( groups.main.children );
 			const tW = performance.now();
-			hoodWeld( P.gltf );
+			if ( HOOD_SLICE > 0 ) {
+				/* the gatherer is the neighbourhood's from here, as it was when
+				 * the weld was one task: the late street waits behind it */
+				pipesGather();
+				let held;
+				try { held = await hoodWeldSliced( P.gltf ); }
+				catch ( e ) { await pipesSettled(); throw e; }   // the late street must not wait on a weld that failed
+				for ( const o of held ) o.visible = true;
+			} else hoodWeld( P.gltf );
 			const tWelded = performance.now();
 			const lots = new Map();
 			for ( const o of groups.main.children ) {
@@ -2679,7 +3115,7 @@ function loadHood() {
 			shadowDirty();                          // ...and the frozen map, with them in it
 			invalidate( 4 );
 			console.info( 'neighbourhood: ' + Math.round( P.tParsed - P.t0 ) + ' ms to arrive and parse, '
-				+ Math.round( tWelded - tW ) + ' ms to weld, '
+				+ Math.round( tWelded - tW ) + ' ms to weld' + ( hoodSlices.length ? ' (' + hoodSlices.length + ' slices, longest ' + Math.max( ...hoodSlices ) + ' ms)' : '' ) + ', '
 				+ Math.round( performance.now() - tWelded ) + ' ms to gather ' + lots.size + ' new materials (' + HOOD + ')' );
 			return true;
 		} )();
@@ -2976,6 +3412,52 @@ let wnMat = null;
 const lgAll = [];                     // the street's loggia panes, every storey, one mesh a material
 const lgSrc = new Map();              // 'L03' -> material -> the panes' own geometries
 const lgGlass = new Map();            // 'L03' -> that storey's panes, welded the first time a walk asks
+/* ...and those storeys drawn TOGETHER, one mesh a material for all of them,
+ * not nine. Standing in a flat that was 36 of a pass' ~218 draws - 72 a
+ * frame with the pre-pass - for 12 k triangles, nine storeys of the same
+ * four materials. The panes are opaque, front-faced and write their depth
+ * (glass_window / slot / blind / lit), so drawing them in one call or in
+ * nine is the same picture; no two storeys' panes lie in one plane for an
+ * order to decide. A body on a stair has two storeys on screen, so a few
+ * sets are kept - built from the storeys' own welds the first time each
+ * set is asked for (a few thousand triangles), visibility after that.
+ * `?lgmerge=0` draws them storey by storey, as before. */
+const LG_MERGE = __q.get( 'lgmerge' ) !== '0';
+const lgMerge = new Map();            // 'L03,L04' (the storeys on screen) -> merged panes of all the others
+function lgMerged( hide ) {
+	const key = [ ...hide ].sort().join( ',' );
+	let ms = lgMerge.get( key );
+	if ( ms ) { lgMerge.delete( key ); lgMerge.set( key, ms ); return ms; }
+	const byMat = new Map();
+	for ( const [ lv, list ] of lgGlass ) {
+		if ( hide.has( lv ) ) continue;
+		for ( const m of list ) { if ( ! byMat.has( m.material ) ) byMat.set( m.material, [] ); byMat.get( m.material ).push( m.geometry ); }
+	}
+	ms = [];
+	for ( const [ mat, geos ] of byMat ) {
+		let g = null;
+		try { g = geos.length === 1 ? geos[ 0 ].clone() : BufferGeometryUtils.mergeGeometries( geos, false ); } catch ( e ) { g = null; }
+		if ( ! g ) {                           // the storey-by-storey meshes, then
+			for ( const m of ms ) { m.removeFromParent(); m.geometry.dispose(); }
+			return null;
+		}
+		const mesh = new THREE.Mesh( g, mat );
+		mesh.name = 'loggia_glass_rest';
+		mesh.castShadow = mesh.receiveShadow = true;
+		mesh.frustumCulled = false;
+		mesh.visible = false;
+		groups.tower.add( mesh );
+		ms.push( mesh );
+	}
+	lgMerge.set( key, ms );
+	// the oldest set goes once there are more than a stair's worth
+	while ( lgMerge.size > 4 ) {
+		const [ k0, old ] = lgMerge.entries().next().value;
+		lgMerge.delete( k0 );
+		for ( const m of old ) { m.removeFromParent(); m.dispatchEvent( { type: 'dispose' } ); m.geometry.dispose(); }
+	}
+	return ms;
+}
 /* Walking: the panes of every storey but the ones on screen. The first time,
  * each storey's panes are welded from the kept sources (a few milliseconds);
  * from then on it is visibility only. `null` puts the street's one mesh back. */
@@ -3014,8 +3496,13 @@ function lgSplit( hide ) {
 	let changed = false;
 	const all = ! hide;
 	for ( const m of lgAll ) if ( m.visible !== all ) { m.visible = all; changed = true; }
+	const merged = hide && LG_MERGE ? lgMerged( hide ) : null;
 	for ( const [ lv, ms ] of lgGlass ) {
-		const on = !! hide && ! hide.has( lv );
+		const on = ! merged && !! hide && ! hide.has( lv );
+		for ( const m of ms ) if ( m.visible !== on ) { m.visible = on; changed = true; }
+	}
+	for ( const [ k, ms ] of lgMerge ) {
+		const on = !! merged && ms === merged;
 		for ( const m of ms ) if ( m.visible !== on ) { m.visible = on; changed = true; }
 	}
 	for ( const [ lv, m ] of wnClear ) {
@@ -3052,7 +3539,14 @@ function groupOf( o ) {
  *
  * Nothing in here creates a group or measures the scene; `optimise` keeps
  * both, because they are the parts that may only happen once. */
-const TREE_TILE = + ( __q.get( 'treetile' ) ?? 50 );   // tree tile, metres (0: whole)
+/* ...and 100 m squares on a WebGL phone, where what a draw costs is script,
+ * not triangles: the hero's 109 draws were 72 of them crowns and bark, and
+ * each is the same per-draw walk through three at a fraction of a desk's
+ * script speed. A quarter as many tiles is 19 draws fewer in the hero and a
+ * dozen on foot, for 1% more triangles in the hero and 4% on foot - the
+ * crowns are still culled, in bigger pieces. Same geometry, same material:
+ * the same picture. */
+const TREE_TILE = + ( __q.get( 'treetile' ) ?? ( FORCE_GL && IS_PHONE ? 100 : 50 ) );   // tree tile, metres (0: whole)
 const IS_TILED = /^(foliage|foliage_b|bark)$/;
 /* The weld's own arithmetic, without its garbage. The plain way - clone each
  * piece, move the clone into the world, strip it, hand the lot to
@@ -3095,7 +3589,28 @@ function fastWeld( list, keepColor ) {
 		m.updateWorldMatrix( true, false );
 		const g = m.geometry, e = m.matrixWorld.elements, q = _fwN.getNormalMatrix( m.matrixWorld ).elements;
 		const pa = g.attributes.position.array, na = g.attributes.normal.array, cnt = g.attributes.position.count;
-		for ( let i = 0, o = v * 3; i < cnt * 3; i += 3, o += 3 ) {
+		/* The loop below, for the matrix every piece here has: no projective
+		 * row, so its `w` is exactly 1 and dividing by it changes nothing - and
+		 * the sixteen and nine entries read once a piece rather than once a
+		 * vertex. The same products summed in the same order, so the same bits
+		 * (a JIT-less engine - the owner's iPhone - runs it in about half the
+		 * time; a JIT hoists most of this by itself). */
+		if ( e[ 3 ] === 0 && e[ 7 ] === 0 && e[ 11 ] === 0 && e[ 15 ] === 1 ) {
+			const e0 = e[ 0 ], e1 = e[ 1 ], e2 = e[ 2 ], e4 = e[ 4 ], e5 = e[ 5 ], e6 = e[ 6 ];
+			const e8 = e[ 8 ], e9 = e[ 9 ], e10 = e[ 10 ], e12 = e[ 12 ], e13 = e[ 13 ], e14 = e[ 14 ];
+			const q0 = q[ 0 ], q1 = q[ 1 ], q2 = q[ 2 ], q3 = q[ 3 ], q4 = q[ 4 ], q5 = q[ 5 ], q6 = q[ 6 ], q7 = q[ 7 ], q8 = q[ 8 ];
+			const sqrt = Math.sqrt;
+			for ( let i = 0, o = v * 3, end = cnt * 3; i < end; i += 3, o += 3 ) {
+				const x = pa[ i ], y = pa[ i + 1 ], z = pa[ i + 2 ];
+				P[ o ] = e0 * x + e4 * y + e8 * z + e12;
+				P[ o + 1 ] = e1 * x + e5 * y + e9 * z + e13;
+				P[ o + 2 ] = e2 * x + e6 * y + e10 * z + e14;
+				const a = na[ i ], b = na[ i + 1 ], c = na[ i + 2 ];
+				const nx = q0 * a + q3 * b + q6 * c, ny = q1 * a + q4 * b + q7 * c, nz = q2 * a + q5 * b + q8 * c;
+				const l = 1 / ( sqrt( nx * nx + ny * ny + nz * nz ) || 1 );
+				N[ o ] = nx * l; N[ o + 1 ] = ny * l; N[ o + 2 ] = nz * l;
+			}
+		} else for ( let i = 0, o = v * 3; i < cnt * 3; i += 3, o += 3 ) {
 			const x = pa[ i ], y = pa[ i + 1 ], z = pa[ i + 2 ];
 			const w = 1 / ( e[ 3 ] * x + e[ 7 ] * y + e[ 11 ] * z + e[ 15 ] );
 			P[ o ] = ( e[ 0 ] * x + e[ 4 ] * y + e[ 8 ] * z + e[ 12 ] ) * w;
@@ -3117,7 +3632,7 @@ function fastWeld( list, keepColor ) {
 	if ( C ) out.setAttribute( 'color', new THREE.BufferAttribute( C, c0.itemSize, c0.normalized ) );
 	return out;
 }
-function batchInto( root, only ) {
+function batchInto( root, only, slice = null ) {
 	const byGeo = new Map();
 	// In developer mode every piece of the flat stays its own object so it can
 	// be picked and dragged. They are collected first and re-parented after
@@ -3224,7 +3739,7 @@ function batchInto( root, only ) {
 		byMat.get( k ).list.push( m );
 		byMat.get( k ).keys.push( sw );
 	} );
-	for ( const { g, mat, list, swing, keys, lg, tile } of byMat.values() ) {
+	const weldOne = ( { g, mat, list, swing, keys, lg, tile } ) => {
 		// A downloaded model carries texture coordinates, and the weld below
 		// strips every attribute but position and normal - so anything with a
 		// map stays its own draw call instead of being merged.
@@ -3240,7 +3755,7 @@ function batchInto( root, only ) {
 				m.castShadow = m.receiveShadow = true;
 				groups[ g ].attach( m );
 			} );
-			continue;
+			return;
 		}
 		/* ...every attribute but position and normal, AND the baked colour,
 		 * where the whole group carries one. The foliage is the only thing
@@ -3303,7 +3818,18 @@ function batchInto( root, only ) {
 		// doors of one flat at a time, round their own hinges - and so do
 		// the loggias' panes, for `lgSplit`
 		geos.forEach( g => { if ( merged && ! swing && ! lg ) g.dispose(); } );
-	}
+	};
+	/* `slice` ({ ms, wait }): the welds a material at a time, handing the
+	 * thread back (`await wait()`) whenever `ms` of them have run - see
+	 * `HOOD_SLICE`. Without it, one go, as always. */
+	if ( slice ) return ( async () => {
+		let t = performance.now();
+		for ( const e of byMat.values() ) {
+			weldOne( e );
+			if ( performance.now() - t > slice.ms ) { await slice.wait(); t = performance.now(); }
+		}
+	} )();
+	for ( const e of byMat.values() ) weldOne( e );
 }
 
 /* A phone's crowns, at half the leaves. The trees are 0.86 M of the street's
@@ -4537,9 +5063,56 @@ let lvPrewarmed = null;
 function lvPrewarm() {
 	if ( lvPrewarmed ) return lvPrewarmed;
 	lvFurnPrefetch( 'L06' );
+	if ( PREBUILD && FURN_EARLY ) {
+		const L = lvPart( 'L06' ), S = lvParts.get( 'L06' );
+		lvPrewarmed = Promise.all( [ L, lvPart( 'cores' ), S.shell.then( () => lvFurn( S ) ) ] )
+			.then( ( [ P ] ) => P.furnReady ).catch( () => null );
+		return lvPrewarmed;
+	}
 	lvPrewarmed = Promise.all( [ lvPart( 'L06' ), lvPart( 'cores' ) ] )
 		.then( ( [ P ] ) => lvFurn( P ) ).catch( () => null );
 	return lvPrewarmed;
+}
+/* FURN_EARLY: behind a phone's still (`prebuild`) the sixth's furniture is
+ * parsed and placed as soon as the storey itself is built, not once it has
+ * also been warmed and the cores with it: the warm is mostly waiting in the
+ * line (`lvWarm`) for frames drawn for nobody, and the furniture's parse and
+ * placing - a third of a second on a phone - were done after it, one after
+ * the other. Its own warm still stands in the line behind the storey's.
+ * `?furnearly=0` waits, as before. */
+const FURN_EARLY = __q.get( 'furnearly' ) !== '0';
+/* FURN_LEAN: a phone keeps the furniture that is not standing out of the
+ * scene graph (levels.js `buildFurniture`'s `lean`). `?furnlean=0`. */
+const FURN_LEAN = IS_PHONE && __q.get( 'furnlean' ) !== '0';
+/* LV_FAST: a phone welds a part straight into its arrays (levels.js
+ * `weldPart`'s `fast`): the same arrays to the bit, without the clone of
+ * every piece - a storey's weld was the 300 ms task in the frame a flat on
+ * another storey opens. `?lvfast=0` welds the plain way; `?lvfast=check`
+ * welds both ways and says whether a single bit differs. */
+const LV_FAST = IS_PHONE && __q.get( 'lvfast' ) !== '0';
+function lvFastCheck( holder, level, name ) {
+	const a = LVL.weldPart( holder, level, lvMat, null, false ), b = LVL.weldPart( holder, level, lvMat, null, true );
+	const bad = [];
+	const same = ( x, y, what ) => {
+		const ka = Object.keys( x.attributes ).join(), kb = Object.keys( y.attributes ).join();
+		if ( ka !== kb ) { bad.push( what + ' attrs ' + ka + ' / ' + kb ); return; }
+		const arr = [ ...Object.keys( x.attributes ).map( k => [ k, x.attributes[ k ].array, y.attributes[ k ].array ] ),
+			[ 'index', x.index && x.index.array, y.index && y.index.array ] ];
+		for ( const [ k, p, q ] of arr ) {
+			if ( ! p && ! q ) continue;
+			if ( ! p || ! q || p.constructor !== q.constructor || p.length !== q.length ) { bad.push( what + ' ' + k + ' shape' ); continue; }
+			const u = new Uint8Array( p.buffer, p.byteOffset, p.byteLength ), v = new Uint8Array( q.buffer, q.byteOffset, q.byteLength );
+			for ( let i = 0; i < u.length; i ++ ) if ( u[ i ] !== v[ i ] ) { bad.push( what + ' ' + k + ' byte ' + i ); break; }
+		}
+		if ( x.boundingSphere && y.boundingSphere && ! x.boundingSphere.equals( y.boundingSphere ) ) bad.push( what + ' sphere' );
+	};
+	if ( a.meshes.length !== b.meshes.length ) bad.push( 'meshes ' + a.meshes.length + '/' + b.meshes.length );
+	a.meshes.forEach( ( m, i ) => { if ( b.meshes[ i ] ) { if ( m.name !== b.meshes[ i ].name ) bad.push( 'name ' + i ); same( m.geometry, b.meshes[ i ].geometry, m.name ); } } );
+	if ( a.doors.length !== b.doors.length ) bad.push( 'doors ' + a.doors.length + '/' + b.doors.length );
+	a.doors.forEach( ( d, i ) => { const e = b.doors[ i ]; if ( e ) { if ( d.node !== e.node || d.mat !== e.mat || d.kind !== e.kind ) bad.push( 'door ' + i ); same( d.geo, e.geo, d.node ); } } );
+	for ( const k of [ 'ind', 'car' ] ) for ( const [ n, p ] of a.lift[ k ] ) { const q = b.lift[ k ].get( n ); if ( ! q || q.length !== p.length || p.some( ( x, i ) => ! Object.is( x, q[ i ] ) ) ) bad.push( 'lift ' + k + ' ' + n ); }
+	console.info( 'lvfast check ' + name + ': ' + ( bad.length ? bad.length + ' differ: ' + bad.slice( 0, 8 ).join( '; ' ) : 'identical (' + a.meshes.length + ' meshes, ' + a.doors.length + ' movers)' ) );
+	for ( const m of [ ...a.meshes, ...b.meshes ] ) m.geometry.dispose();
 }
 /* One part: fetched, parsed through the street's own loader (Draco), welded
  * by levels.js into one mesh per material with each vertex's flat baked in,
@@ -4549,6 +5122,9 @@ function lvPart( name ) {
 	let P = lvParts.get( name );
 	if ( P ) { P.usedAt = performance.now(); return P.ready; }
 	P = { name, state: 'loading', group: null, cap: null, doors: [], tris: 0, usedAt: performance.now() };
+	// `shell`: the part is built and in the root, hidden, its warm asked for (FURN_EARLY)
+	let shellOk = null;
+	P.shell = new Promise( ( r ) => { shellOk = r; } );
 	lvParts.set( name, P );
 	if ( ! LV_ORDER ) lvMaps();
 	P.ready = ( async () => {
@@ -4564,8 +5140,9 @@ function lvPart( name ) {
 		holder.matrixAutoUpdate = false;
 		holder.matrix.copy( frameP.matrix );
 		holder.add( gltf.scene );
+		if ( __q.get( 'lvfast' ) === 'check' ) lvFastCheck( holder, level, name );
 		const { meshes, doors, tris, lift } = LVL.weldPart( holder, level, lvMat,
-			( miss ) => console.warn( 'unmapped materials in interior/' + name + ':', miss ) );
+			( miss ) => console.warn( 'unmapped materials in interior/' + name + ':', miss ), LV_FAST );
 		/* Leaves, cars and landing doors: welded while at rest, hung on
 		 * their hinges / in their shafts by the walk (levels.js makeMovers). */
 		const g0 = new THREE.Group();
@@ -4593,7 +5170,9 @@ function lvPart( name ) {
 		lvRoot.add( g );
 		Object.assign( P, { group: g, doors, tris, level } );
 		const tBuilt = performance.now();
-		await lvCompile( P );
+		const compiled = lvCompile( P );
+		shellOk( P );
+		await compiled;
 		P.state = 'in';
 		console.info( 'interior ' + name + ': ' + Math.round( tGot - t0 ) + ' ms to fetch, '
 			+ Math.round( tBuilt - tGot ) + ' ms to parse and weld, '
@@ -4976,6 +5555,8 @@ function lvEnter( id, flatN = null ) {
 	 * arithmetic in the frame that steps in; asked of the worker here, while
 	 * the drawing is being looked at, it is there by then (2026-12-23). */
 	if ( FORCE_GL && IS_PHONE && bwW && bwW.ahead ) try { bwW.ahead( id ); } catch ( e ) {}
+	// ...and a desk's, when it is a flat that is being opened (see `FIELD_AHEAD`)
+	if ( flatN != null ) lvFieldAhead( id );
 	const L = lvLevel( id ), P = lvParts.get( id );
 	if ( ! L || ( LV_GATE && ( ! P || P.state !== 'in' ) ) ) return;
 	if ( sceneNo === 2 && lvOpen === id && ! sceneSettling ) {
@@ -5219,7 +5800,7 @@ function lvBadgeTell( force = false ) {
 	}
 	const L = lvLevel( lvOpen );
 	if ( ! L ) return;
-	const r = renderer.domElement.getBoundingClientRect();
+	const r = canvasRect();
 	const at = ( x, y, z ) => {
 		frameP.world( x, y, z, _lvq ).project( camera );
 		return [ Math.round( ( _lvq.x * 0.5 + 0.5 ) * r.width + r.left ),
@@ -5264,6 +5845,37 @@ function lvFocusPose() {
 	return planFocusPose( - 1, { box: lvFocusBox( u ), F: planFrame(),
 		head: ( L.clear || L.h - 0.3 ) - 0.2 } );
 }
+const FIELD_AHEAD = ! IS_PHONE && __q.get( 'fieldahead' ) !== '0';
+function lvFieldAhead( id ) {
+	if ( ! FIELD_AHEAD || ! id ) return;
+	/* A field's spec is main-thread work of its own (the furniture's footprints
+	 * against the doorways, 25-40 ms a storey, and the engine itself the first
+	 * time), so none of it goes in the click's task or under the flight: each
+	 * piece waits for the camera to have landed and for an idle moment, the
+	 * storey first and then the ones either side, which the step-in asks for
+	 * too (`manageFields`). */
+	const ask = ++ lvFieldAsk;
+	const idle = ( f ) => {
+		const go = () => {
+			if ( ask !== lvFieldAsk || bwOn ) return;
+			if ( tweens.length ) return setTimeout( go, 120 );
+			if ( window.requestIdleCallback ) requestIdleCallback( () => { if ( ask === lvFieldAsk && ! bwOn ) f(); }, { timeout: 1500 } );
+			else f();
+		};
+		setTimeout( go, 120 );
+	};
+	idle( () => bwEngine().then( ( W ) => {
+		if ( ! W.ahead ) return;
+		idle( () => {
+			W.ahead( id );
+			const ids = W.levels().map( L => L.id ), i = ids.indexOf( id );
+			const next = [ i - 1, i + 1 ].filter( j => j >= 0 && j < ids.length ).map( j => ids[ j ] );
+			const one = () => { const n = next.shift(); if ( n == null ) return; W.ahead( n ); if ( next.length ) idle( one ); };
+			if ( next.length ) idle( one );
+		} );
+	}, () => {} ) );
+}
+let lvFieldAsk = 0;
 /* Open one flat (a unit record of the open level), or close it with null. */
 function lvFocus( u, animate = true ) {
 	if ( ! lvDrawOwns() ) return;
@@ -5281,6 +5893,12 @@ function lvFocus( u, animate = true ) {
 	lvRooms = u ? LVL.roomsOf( u, lvLite ) : [];
 	// the walk's engine, so a room's stance can be checked against its walls (`lvRoomLook`)
 	if ( u && ! bwW ) bwEngine().catch( () => {} );
+	/* ...and a desk's walk field for this storey, asked of the worker while
+	 * the flat is being looked at: built in the step-in it was ~40 ms of an
+	 * 80-180 ms task (2026-12-23). The phone does this at `lvEnter`. The
+	 * worker runs the same `buildField` on the same spec, so the walk is the
+	 * same walk. `?fieldahead=0`. */
+	if ( u ) lvFieldAhead( lvOpen );
 	lvRoomTell();
 	lvFocusTell();
 	announcePlan();
@@ -5387,7 +6005,7 @@ function lvRoomDotTell( force = false ) {
 		announce( 'roomdot', { dots: [], on: false } );
 		return;
 	}
-	const r = renderer.domElement.getBoundingClientRect();
+	const r = canvasRect();
 	const out = lvRooms.map( ( R ) => {
 		frameP.world( R.label[ 0 ], R.label[ 1 ], L.z + 1.2, _lvq ).project( camera );
 		return { i: R.i, name: R.name, ka: R.ka, key: R.kind,
@@ -5637,6 +6255,7 @@ const bwPadCurve = ( m ) => { const t = Math.max( 0, Math.min( 1, ( m - BW_PAD_D
 let bwShown = new Set();           // levels on screen while walking
 const bwOut = new Map();           // node -> level: leaves the engine has open
 let bwSaid = '', bwMapEl = null, bwMapLv = null, bwMapCache = new Map();
+let bwMapLastM = null, bwMapLast = [];   // what the minimap last drew (`bwMapDraw`)
 let bwStreetLeaves = null;         // the street's stand-in leaves (scene_meta)
 let bwShadowFar = 0, bwSig = '';
 let bwLadder = false;              // the density ladder has been started over for this walk
@@ -5651,16 +6270,32 @@ const RIDE_AHEAD_OLD = __q.get( 'rideahead' ) === 'old';
 const RIDE_FIELDS_OLD = __q.get( 'ridefields' ) === 'old';
 
 /* The engine, once: it reads plan_meta and nothing else. */
+const BW_SOLIDS_SLICE = ! IS_PHONE && __q.get( 'bwsolids' ) !== '1';
 function bwEngine() {
 	if ( bwW ) return Promise.resolve( bwW );
 	if ( bwMaking ) return bwMaking;
-	bwMaking = LVL.planMeta().then( ( pm ) => {
+	bwMaking = LVL.planMeta().then( async ( pm ) => {
 		lvPM = pm;
-		bwW = createWalker( { meta, planMeta: pm, worker: true, rideFieldsOld: RIDE_FIELDS_OLD,
+		const W = createWalker( { meta, planMeta: pm, worker: true, rideFieldsOld: RIDE_FIELDS_OLD,
 			toWorld: ( x, y, z ) => frameP.world( x, y, z, _bwv ).toArray(),
 			ready: bwReady, on: bwEvent } );
 		// solids for levels whose furniture is already in
-		for ( const P of lvParts.values() ) if ( P.furnSolids ) bwW.solids( P.name, P.furnSolids );
+		/* ...on a desk a level a task (each is its footprints against its
+		 * doorways, 20-60 ms): in one go it was a 110 ms task. The engine is
+		 * handed out only once every level that has its furniture has been
+		 * given it - the last pass and `bwW` in one task, so a level whose
+		 * furniture lands in between is not missed. `?bwsolids=1` in one go. */
+		if ( BW_SOLIDS_SLICE ) {
+			const given = new Set();
+			for ( ;; ) {
+				const P = [ ...lvParts.values() ].find( Q => Q.furnSolids && ! given.has( Q ) );
+				if ( ! P ) break;
+				given.add( P );
+				W.solids( P.name, P.furnSolids );
+				await new Promise( ( r ) => setTimeout( r, 0 ) );
+			}
+		} else for ( const P of lvParts.values() ) if ( P.furnSolids ) W.solids( P.name, P.furnSolids );
+		bwW = W;
 		return bwW;
 	} );
 	bwMaking.catch( () => { bwMaking = null; } );
@@ -5962,10 +6597,86 @@ const liftLabel = ( id ) => id === 'L00' ? 'G' : id === 'L01' ? 'O' : id === 'P-
 const liftEase = ( k ) => 0.5 - 0.5 * Math.cos( Math.PI * Math.max( 0, Math.min( 1, k ) ) );
 const LIFT_DOOR_H = 2.10, LIFT_GAP = 0.010;
 
+/* LIFT_FAST (a phone): the same arithmetic without its garbage - each box's
+ * eight corners worked out once (the plain way works each out three times,
+ * every one a new Vector3 through `frameP.world`), straight into the arrays.
+ * The lamps are rebuilt every time a display changes, and stepping into a
+ * walk changes all of them: 120 ms of a phone's walk entry. The numbers are
+ * the plain way's to the bit (`?liftfast=check` says so). `?liftfast=0`. */
+const LIFT_FAST = IS_PHONE && __q.get( 'liftfast' ) !== '0';
+const LIFT_FACES = [
+	// corners as su, sv, top; then the axis (0 u, 1 v, 2 up) and whether it is negated
+	[ [ 1, - 1, 0 ], [ 1, 1, 0 ], [ 1, 1, 1 ], [ 1, - 1, 1 ], 0, 0 ],
+	[ [ - 1, 1, 0 ], [ - 1, - 1, 0 ], [ - 1, - 1, 1 ], [ - 1, 1, 1 ], 0, 1 ],
+	[ [ 1, 1, 0 ], [ - 1, 1, 0 ], [ - 1, 1, 1 ], [ 1, 1, 1 ], 1, 0 ],
+	[ [ - 1, - 1, 0 ], [ 1, - 1, 0 ], [ 1, - 1, 1 ], [ - 1, - 1, 1 ], 1, 1 ],
+	[ [ - 1, - 1, 1 ], [ 1, - 1, 1 ], [ 1, 1, 1 ], [ - 1, 1, 1 ], 2, 0 ],
+	[ [ - 1, 1, 0 ], [ 1, 1, 0 ], [ 1, - 1, 0 ], [ - 1, - 1, 0 ], 2, 1 ],
+];
+function liftBoxesFast( boxes ) {
+	const F = frameP, o = F.o, ex = F.ex, ey = F.ey, up = F.up;
+	const pos = new Float32Array( boxes.length * 108 ), nor = new Float32Array( boxes.length * 108 );
+	const C = new Float64Array( 24 );           // the corners: ( su, sv, top ) -> 3 numbers
+	const ci = ( su, sv, t ) => ( ( su > 0 ? 1 : 0 ) * 4 + ( sv > 0 ? 1 : 0 ) * 2 + t ) * 3;
+	let w = 0;
+	for ( const [ c, u, v, hu, hv, z0, z1 ] of boxes ) {
+		for ( const su of [ - 1, 1 ] ) for ( const sv of [ - 1, 1 ] ) for ( let t = 0; t < 2; t ++ ) {
+			// frameP.world( x, y, z ): o + ex x + ey y + up z, added in that order
+			const x = c[ 0 ] + u[ 0 ] * su * hu + v[ 0 ] * sv * hv, y = c[ 1 ] + u[ 1 ] * su * hu + v[ 1 ] * sv * hv, z = t ? z1 : z0;
+			const k = ci( su, sv, t );
+			C[ k ] = o.x + ex.x * x + ey.x * y + up.x * z;
+			C[ k + 1 ] = o.y + ex.y * x + ey.y * y + up.y * z;
+			C[ k + 2 ] = o.z + ex.z * x + ey.z * y + up.z * z;
+		}
+		for ( const [ p0, p1, p2, p3, ax, neg ] of LIFT_FACES ) {
+			const A = ax === 0 ? u : ax === 1 ? v : null;
+			let nx, ny, nz;
+			if ( A ) { nx = ex.x * A[ 0 ] + ey.x * A[ 1 ]; ny = ex.y * A[ 0 ] + ey.y * A[ 1 ]; nz = ex.z * A[ 0 ] + ey.z * A[ 1 ]; }
+			else { nx = up.x; ny = up.y; nz = up.z; }
+			if ( neg ) { nx = - nx; ny = - ny; nz = - nz; }
+			const q = [ ci( ...p0 ), ci( ...p1 ), ci( ...p2 ), ci( ...p3 ) ];
+			const ax_ = C[ q[ 1 ] ] - C[ q[ 0 ] ], ay_ = C[ q[ 1 ] + 1 ] - C[ q[ 0 ] + 1 ], az_ = C[ q[ 1 ] + 2 ] - C[ q[ 0 ] + 2 ];
+			const bx_ = C[ q[ 2 ] ] - C[ q[ 0 ] ], by_ = C[ q[ 2 ] + 1 ] - C[ q[ 0 ] + 1 ], bz_ = C[ q[ 2 ] + 2 ] - C[ q[ 0 ] + 2 ];
+			const cx = ay_ * bz_ - az_ * by_, cy = az_ * bx_ - ax_ * bz_, cz = ax_ * by_ - ay_ * bx_;
+			const flip = cx * nx + cy * ny + cz * nz < 0;
+			const tri = flip ? [ 0, 2, 1, 0, 3, 2 ] : [ 0, 1, 2, 0, 2, 3 ];
+			for ( const k of tri ) {
+				const j = q[ k ];
+				pos[ w ] = C[ j ]; pos[ w + 1 ] = C[ j + 1 ]; pos[ w + 2 ] = C[ j + 2 ];
+				nor[ w ] = nx; nor[ w + 1 ] = ny; nor[ w + 2 ] = nz;
+				w += 3;
+			}
+		}
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute( 'position', new THREE.BufferAttribute( pos, 3 ) );
+	g.setAttribute( 'normal', new THREE.BufferAttribute( nor, 3 ) );
+	g.setAttribute( 'aunit', new THREE.BufferAttribute( new Float32Array( pos.length / 3 ), 1 ) );
+	g.computeBoundingSphere();
+	return g;
+}
+function liftBoxes( boxes ) {
+	if ( LIFT_FAST ) {
+		const g = liftBoxesFast( boxes );
+		if ( __q.get( 'liftfast' ) === 'check' ) {
+			const h = liftBoxesPlain( boxes ), bad = [];
+			for ( const k of [ 'position', 'normal', 'aunit' ] ) {
+				const p = g.attributes[ k ].array, q = h.attributes[ k ].array;
+				if ( p.length !== q.length || p.some( ( x, i ) => ! Object.is( x, q[ i ] ) ) ) bad.push( k );
+			}
+			if ( ! g.boundingSphere.equals( h.boundingSphere ) ) bad.push( 'sphere' );
+			liftCheck.n ++; if ( bad.length ) { liftCheck.bad ++; console.warn( 'liftfast check: differs in ' + bad.join() ); }
+			h.dispose();
+		}
+		return g;
+	}
+	return liftBoxesPlain( boxes );
+}
+const liftCheck = window.__liftCheck = { n: 0, bad: 0 };
 /* Boxes in the plan frame -> one non-indexed world geometry. A box is its
  * centre c (plan x, y), axes u and v (plan unit vectors), half sizes, and
  * a z range; every face is wound to face out whatever the frame's hand. */
-function liftBoxes( boxes ) {
+function liftBoxesPlain( boxes ) {
 	const pos = [], nor = [];
 	const W = ( x, y, z ) => frameP.world( x, y, z, new THREE.Vector3() );
 	const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
@@ -6286,6 +6997,7 @@ function bwApply( s, place = true ) {
 				}
 			}
 		}
+		if ( bwCarHide( C, s ) ) changed = true;
 	}
 	for ( const P of lvParts.values() ) if ( P.movers && P.movers.flush() ) changed = true;
 	/* The sun's map is drawn again when something that casts has MOVED -
@@ -6343,6 +7055,45 @@ function bwDrawOrder( on ) {
 			if ( m && ! m.transparent ) o.renderOrder = ord;
 		} );
 	}
+}
+
+/* ------------------------------------------------- the cars nobody can see
+ * Each of the four cars is eight meshes (its own materials, moved as one by
+ * `makeMovers`) and its kit three more - two leaves and the display - so a
+ * walk drew 44 of them a pass, 88 a frame with the pre-pass, a fifth of
+ * every frame's draws standing in a flat, for cars standing shut in their
+ * shafts four storeys down. A car is inside a closed box: shaft walls, and
+ * both its own leaves and the landing's shut across the one opening. It can
+ * only be seen with its doors open (the landing's and its own part on one
+ * stroke, `liftKitSet`) or from inside it, and only then is it drawn; the
+ * landings' indicators and call lamps are on the lobby walls and stay. The
+ * sun cannot reach into a shut shaft either, so its map is the same.
+ *
+ * Never before a car has been drawn a few frames: its materials are its
+ * own, and the gate compiles them by drawing them (`liftKit`). Off the walk
+ * (`s` null) every car is put back - the floor view looks down the shafts.
+ * `?carhide=0` draws them all, as before. */
+const BW_CAR_HIDE = __q.get( 'carhide' ) !== '0';
+let bwCarDrawn = - 1;               // __perf.rendered when the cars were first on screen in a walk
+function bwCarHide( C, s ) {
+	if ( ! BW_CAR_HIDE || ! C || ! C.movers || ! C.lifts ) return false;
+	let changed = false;
+	const see = ( m, v ) => { if ( m.visible !== v ) { m.visible = v; changed = true; } };
+	const ready = !! s && C.group && C.group.visible && ! C.warming;
+	if ( ready && bwCarDrawn < 0 ) bwCarDrawn = __perf.rendered || 0;
+	const may = ready && ( __perf.rendered || 0 ) > bwCarDrawn + 3;
+	for ( const l of ( s ? s.lifts : null ) || [ ...C.lifts.keys() ].map( id => ( { id } ) ) ) {
+		const K = C.lifts.get( l.id );
+		const on = ! may || l.doorOpen > 0 || !! ( s.inLift && s.inLift.id === l.id );
+		const o = l.car ? C.movers.out.get( l.car ) : null;
+		if ( o ) for ( const m of o.meshes ) see( m, on );
+		if ( ! K ) continue;
+		for ( const m of K.doors ) see( m, on );
+		const lit = !! ( K.carLed.geometry.attributes.position && K.carLed.geometry.attributes.position.count );
+		see( K.carLed, on && lit );
+	}
+	if ( ! s ) for ( const [ n, o ] of C.movers.out ) if ( LVL.LIFT_CAR.test( n ) ) for ( const m of o.meshes ) see( m, true );
+	return changed;
 }
 
 function bwShadow( far ) {
@@ -6477,6 +7228,7 @@ function bwExit( to = null ) {
 		P.movers.flush();
 	}
 	bwOut.clear();
+	bwCarHide( lvParts.get( 'cores' ), null );
 	bwStreetLeafSet( true );
 	// the section caps, which the walk took off every level it showed, and the loggia panes
 	for ( const P of lvParts.values() ) if ( P.cap ) P.cap.visible = true;
@@ -6655,10 +7407,15 @@ function bwMapDraw( force = false ) {
 		bwMapCache.set( key, M );
 		if ( bwMapCache.size > 24 ) bwMapCache.delete( bwMapCache.keys().next().value );
 	}
+	const [ px, py ] = M.P( s.pos.plan[ 0 ], s.pos.plan[ 1 ] );
+	/* ...and on a phone not drawn again when it would come out the same:
+	 * the walk calls this every frame, standing still included, and a clear,
+	 * a copy and two paths a frame is script the phone pays for nothing. */
+	if ( IS_PHONE && ! force && M === bwMapLastM && px === bwMapLast[ 0 ] && py === bwMapLast[ 1 ] && s.heading === bwMapLast[ 2 ] ) return;
+	bwMapLastM = M; bwMapLast = [ px, py, s.heading ];
 	const g = c.getContext( '2d' );
 	g.clearRect( 0, 0, c.width, c.height );
 	g.drawImage( M.off, 0, 0 );
-	const [ px, py ] = M.P( s.pos.plan[ 0 ], s.pos.plan[ 1 ] );
 	g.fillStyle = '#c8102e'; g.strokeStyle = '#c8102e'; g.lineWidth = 2;
 	g.beginPath(); g.arc( px, py, 4, 0, 7 ); g.fill();
 	g.beginPath(); g.moveTo( px, py ); g.lineTo( px + Math.cos( s.heading ) * 13, py + Math.sin( s.heading ) * 13 ); g.stroke();
@@ -6751,6 +7508,10 @@ function lvFurn( P ) {
 	if ( ! P || P.name === 'cores' ) return Promise.resolve( null );
 	if ( P.furnReady ) return P.furnReady;
 	P.furnState = 'loading';
+	/* `furnBuilt`: the furniture placed, before its warm - or null if there
+	 * is none or it failed (PREBUILD_ONE waits on it) */
+	let built = null;
+	P.furnBuilt = new Promise( ( r ) => { built = r; } );
 	P.furnReady = ( async () => {
 		const T = [ performance.now() ], tick = () => T.push( performance.now() );
 		if ( LV_ORDER ) lvFurnPrefetch( P.name );
@@ -6772,10 +7533,11 @@ function lvFurn( P ) {
 		holder.matrix.copy( frameP.matrix );
 		holder.add( gltf.scene );
 		const F = LVL.buildFurniture( holder, lv, ( n ) => ( sceneMaterials && sceneMaterials[ n ] ) || null,
-			( miss ) => console.warn( 'unmapped materials in interior/furn/' + P.name + ':', miss ) );
+			( miss ) => console.warn( 'unmapped materials in interior/furn/' + P.name + ':', miss ), FURN_LEAN );
 		if ( P.state === 'gone' ) { P.furnState = 'none'; return null; }
 		tick();
 		P.group.add( F.group );
+		built( F );
 		await lvFurnCompile( P, F );
 		tick();
 		P.furn = F;
@@ -6787,11 +7549,12 @@ function lvFurn( P ) {
 		}
 		P.furnState = 'in';
 		console.info( 'furniture ' + P.name + ': ' + F.pieces + ' pieces, ' + Math.round( F.tris ) + ' triangles placed, '
-			+ F.instanced.children.length + ' piece meshes, ' + F.reps.length + ' kinds (' + F.welded().children.length + ' welded, for a walk); ms wait/fetch/parse/build/compile '
+			+ ( F.lean ? F.pieces : F.instanced.children.length ) + ' piece meshes, ' + F.reps.length + ' kinds (' + F.welded().children.length + ' welded, for a walk); ms wait/fetch/parse/build/compile '
 			+ T.slice( 1 ).map( ( t, i ) => Math.round( t - T[ i ] ) ).join( '/' ) );
 		lvFurnSync( P );
 		return F;
 	} )();
+	P.furnReady.then( () => built( null ), () => built( null ) );   // a no-op once it has been built
 	P.furnReady.catch( ( e ) => { console.warn( 'furniture ' + P.name + ' did not load:', e ); P.furnState = 'none'; } );
 	return P.furnReady;
 }
@@ -6829,8 +7592,35 @@ function furnWarmSet( reps ) {
  * `weldedAsync`) - the one-task weld was the bulk of every storey entry's
  * worst frame. `?weldslice=0` welds in one go, as before. */
 const WELD_SLICE = __q.get( 'weldslice' ) !== '0';
+/* ...and on a phone not on the main thread at all (levels.js FURN_WORKER):
+ * the same arrays, written in a worker. `?furnworker=0` keeps the slices;
+ * `?furnworker=check` builds both and says whether a single bit differs. */
+const FURN_WORKER = IS_PHONE && WELD_SLICE && __q.get( 'furnworker' ) !== '0';
 function lvFurnWeld( F ) {
-	return WELD_SLICE ? F.weldedAsync( nextFrame ) : Promise.resolve( F.welded() );
+	if ( __q.get( 'furnworker' ) === 'check' ) lvFurnWeldCheck( F );
+	return WELD_SLICE ? F.weldedAsync( nextFrame, 8, FURN_WORKER ) : Promise.resolve( F.welded() );
+}
+async function lvFurnWeldCheck( F ) {
+	const [ a, b ] = await Promise.all( [ F.weldBuild( nextFrame, 8, false ), F.weldBuild( nextFrame, 8, true ) ] );
+	const bad = [];
+	if ( a.children.length !== b.children.length ) bad.push( 'meshes ' + a.children.length + '/' + b.children.length );
+	if ( [ ...a.userData.keepInst ].join() !== [ ...b.userData.keepInst ].join() ) bad.push( 'keepInst' );
+	a.children.forEach( ( m, i ) => {
+		const n = b.children[ i ];
+		if ( ! n || m.name !== n.name || m.material !== n.material ) { bad.push( 'mesh ' + i ); return; }
+		const x = m.geometry, y = n.geometry;
+		if ( Object.keys( x.attributes ).join() !== Object.keys( y.attributes ).join() ) bad.push( m.name + ' attrs' );
+		for ( const [ k, p, q ] of [ ...Object.keys( x.attributes ).map( k => [ k, x.attributes[ k ], y.attributes[ k ] ] ), [ 'index', x.index, y.index ] ] ) {
+			if ( ! p && ! q ) continue;
+			if ( ! p || ! q || p.array.constructor !== q.array.constructor || p.array.length !== q.array.length || p.itemSize !== q.itemSize || p.normalized !== q.normalized ) { bad.push( m.name + ' ' + k + ' shape' ); continue; }
+			const u = new Uint8Array( p.array.buffer, p.array.byteOffset, p.array.byteLength ), v = new Uint8Array( q.array.buffer, q.array.byteOffset, q.array.byteLength );
+			for ( let i = 0; i < u.length; i ++ ) if ( u[ i ] !== v[ i ] ) { bad.push( m.name + ' ' + k + ' byte ' + i ); break; }
+		}
+		const s = x.boundingSphere, t = y.boundingSphere;
+		if ( ! s || ! t || ! Object.is( s.radius, t.radius ) || ! Object.is( s.center.x, t.center.x ) || ! Object.is( s.center.y, t.center.y ) || ! Object.is( s.center.z, t.center.z ) ) bad.push( m.name + ' sphere' );
+	} );
+	console.info( 'furnworker check: ' + ( bad.length ? bad.length + ' differ: ' + bad.slice( 0, 8 ).join( '; ' ) : 'identical (' + a.children.length + ' meshes)' ) );
+	for ( const m of [ ...a.children, ...b.children ] ) m.geometry.dispose();
 }
 function lvFurnCompile( P, F ) {
 	/* On a walk only the welded variant is wanted, and it is built the walk's
@@ -7443,7 +8233,7 @@ function buildPipelineLite() {
 		storeMultisampledColorBuffer: keepMS, storeMultisampledDepthBuffer: keepMS,
 		storeMultisampledStencilBuffer: keepMS } );
 	const beauty = scenePass.getTextureNode();
-	const LITE_BLOOM = __q.get( 'bloom' ) !== '0';
+	const LITE_BLOOM = __q.has( 'bloom' ) ? __q.get( 'bloom' ) !== '0' : ! DEVICE.weak;   // (a weak phone: `weakLook`)
 	const glow = LITE_BLOOM ? bloom( beauty, 0.20, 0.46, 0.90 ) : null;
 	const img = glow ? beauty.add( glow ) : beauty;
 	const vign = screenUV.sub( vec2( 0.5, 0.5 ) ).mul( vec2( 1.08, 0.94 ) ).length()
@@ -8366,7 +9156,8 @@ function railFits( p ) {
 	}
 	return true;
 }
-function railFit( p, orb ) {
+function railFit( p, orb ) { return railHeld( railFit1, p, orb ); }
+function railFit1( p, orb ) {
 	railCorner( p );                       // builds _roofPts on first use
 	if ( ! _roofPts || ! orb.out ) return p;
 	if ( railFits( p ) ) return p;
@@ -10230,7 +11021,7 @@ function roomDotTell( force = false ) {
 		announce( 'roomdot', { dots: [], on: false } );
 		return;
 	}
-	const r = renderer.domElement.getBoundingClientRect();
+	const r = canvasRect();
 	const out = [];
 	for ( let i = 0; i < ROOMS.length; i ++ ) {
 		const R = ROOMS[ i ];
@@ -10638,6 +11429,7 @@ function walkRaster( unit ) {
 	const ex = new THREE.Vector3( ...f.ex ).normalize();
 	const ey = new THREE.Vector3( ...f.ey ).normalize();
 	const lo = o.y + WK.BAND[ 0 ], hi = o.y + WK.BAND[ 1 ];
+	worldFresh();                // (a hidden flat's matrices, on a phone: `phoneWorld`)
 	const inv = new THREE.Matrix4().copy( groups.flat.matrixWorld ).invert();
 	const m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), im = new THREE.Matrix4();
 	let tris = 0, hit = 0, skip = 0;
@@ -11512,7 +12304,7 @@ function planBadgeTell( force = false ) {
 	const o = PL.o.value, ex = PL.ex.value, ey = PL.ey.value;
 	const s = f.row.starts, end = f.row.end, depth = b.depth || 18;
 	const y = f.floor + floorDrop() + 1.2;
-	const r = renderer.domElement.getBoundingClientRect();
+	const r = canvasRect();
 	const out = [];
 	for ( let i = 0; i < 8; i ++ ) {
 		const col = i & 3;
@@ -11690,11 +12482,40 @@ function planScaleInstanced() {
 	}
 }
 
+/* Where the canvas is on the window, for the badges and dots that are laid
+ * over it. They are told on the frame loop, two or three of them a frame,
+ * and each one's answer is written into the page before the next one asks -
+ * so on a phone each ask was a layout of the page made on the spot, three a
+ * frame where the frame needs one. Within one task nothing can scroll and
+ * what they write is absolutely placed over the hero, so on a phone the
+ * first answer stands until the frame's task is over (`frame`). */
+let _cvRect = null, _cvFrame = false;
+function canvasRect() {
+	if ( ! _cvFrame ) return renderer.domElement.getBoundingClientRect();
+	return _cvRect || ( _cvRect = renderer.domElement.getBoundingClientRect() );
+}
+const _cvDone = () => { _cvFrame = false; _cvRect = null; };
+
 /* How wide the frame is right now. It is the photograph's 2048x1920 while the
  * wipe is up and the window's own shape once it is down, and every shot reads
  * it rather than assuming the reference's frame. */
-const frameAspect = () => frameEl.clientWidth && frameEl.clientHeight
-	? frameEl.clientWidth / frameEl.clientHeight : FRAME_AR;
+const frameAspect = () => {
+	if ( frameAspectHeld ) return frameAspectHeld;
+	const a = frameEl.clientWidth && frameEl.clientHeight ? frameEl.clientWidth / frameEl.clientHeight : FRAME_AR;
+	if ( frameAspectHold ) frameAspectHeld = a;
+	return a;
+};
+/* ...read once for the whole of the sweep's step on a phone (`railHeld`):
+ * `railFit` bisects the sweep's distance, a score of trial cameras a frame,
+ * and each of them and the aim and the pin read the frame's size again,
+ * with nothing in between that could change it - 1 ms of every hero frame
+ * at the phone's script speed, for the same number sixty times. */
+let frameAspectHold = false, frameAspectHeld = 0;
+function railHeld( fn, ...a ) {
+	if ( ! IS_PHONE || frameAspectHold ) return fn( ...a );
+	frameAspectHold = true;
+	try { return fn( ...a ); } finally { frameAspectHold = false; frameAspectHeld = 0; }
+}
 
 function applyPose( P ) {
 	camera.position.copy( P.p );
@@ -12129,6 +12950,7 @@ function stillHot( id ) {
 	}
 	el.style.opacity = 1;
 }
+const POSTER_WORKER = ! IS_PHONE && __q.get( 'posterworker' ) !== '0';
 function openShow( keep, quick = false ) {
 	if ( ! openHold ) return;
 	openHold = false;
@@ -12147,13 +12969,31 @@ function openShow( keep, quick = false ) {
 		c.height = src.height;
 		c.getContext( '2d' ).drawImage( src, 0, 0 );
 		const w = innerWidth, h = innerHeight;
-		const save = () => c.toBlob( ( b ) => {
+		const kept = ( b ) => {
 			if ( ! b || b.size > 2.5e6 ) return;
 			const fr = new FileReader();
 			// (the key carries a number: raise it when the opening pose or the model changes, or a window opens on its old still once more)
 			fr.onload = () => { try { localStorage.removeItem( 'lp:poster' ); localStorage.setItem( 'lp:poster:2', JSON.stringify( { w, h, src: fr.result } ) ); } catch ( e ) {} };
 			fr.readAsDataURL( b );
-		}, 'image/webp', 0.86 );
+		};
+		const encode = () => c.toBlob( kept, 'image/webp', 0.86 );
+		/* A desk's still is read back and encoded in a worker: `toBlob` on the
+		 * frame-sized canvas was a 50 ms task on this thread a second or two
+		 * after the veil, in the middle of the hero's sweep (2026-12-23). Same
+		 * pixels, same encoder, same quality. `?posterworker=0`. */
+		const save = ( POSTER_WORKER && window.OffscreenCanvas && window.createImageBitmap ) ? () => {
+			createImageBitmap( c ).then( ( bmp ) => {
+				const src = 'onmessage = async ( e ) => { const b = e.data, o = new OffscreenCanvas( b.width, b.height );'
+					+ ' o.getContext( "2d" ).drawImage( b, 0, 0 ); b.close();'
+					+ ' try { postMessage( await o.convertToBlob( { type: "image/webp", quality: 0.86 } ) ); } catch ( x ) { postMessage( null ); } };';
+				const url = URL.createObjectURL( new Blob( [ src ], { type: 'text/javascript' } ) );
+				const wk = new Worker( url );
+				const done = () => { wk.terminate(); URL.revokeObjectURL( url ); };
+				wk.onmessage = ( e ) => { done(); if ( e.data ) kept( e.data ); else encode(); };
+				wk.onerror = () => { done(); encode(); };
+				wk.postMessage( bmp, [ bmp ] );
+			}, encode );
+		} : encode;
 		if ( window.requestIdleCallback ) requestIdleCallback( save, { timeout: 5000 } );
 		else setTimeout( save, 2500 );
 	} catch ( e ) { /* a still that could not be taken is only a still not kept */ }
@@ -12161,6 +13001,7 @@ function openShow( keep, quick = false ) {
 
 function frame() {
 	const frameAt = performance.now();
+	if ( IS_PHONE && ! _cvFrame ) { _cvFrame = true; queueMicrotask( _cvDone ); }
 	const dt = Math.min( clock.getDelta(), 0.05 );
 	if ( openHold ) openStep();
 	if ( scrollHoldUntil && ! bwOn ) {
@@ -12176,7 +13017,7 @@ function frame() {
 	if ( EMBED && ! flyAllowed && ! bwOn && ! prebuilding ) return;
 	if ( controls.enabled ) controls.update();
 	else if ( fly.enabled ) fly.update( dt );
-	railStep( dt );
+	railHeld( railStep, dt );
 	nudgeStep( dt );
 	const floorMoved = floorStep( dt );
 	// the real building's storey bands, and its floor view's dials
@@ -12243,3 +13084,9 @@ function frame() {
 	acc += dt; frames ++;
 	if ( acc > 0.5 ) { fpsEl.textContent = ( frames / acc ).toFixed( 0 ) + ' fps'; acc = 0; frames = 0; }
 }
+
+/* The last line of the module: index.html's loader reads it on the script's
+ * `load` to tell a scene that started from a module graph that failed to run
+ * (and then says on the page that the 3D view is unavailable, instead of
+ * leaving the button turning). */
+window.__appRan = true;

@@ -159,10 +159,12 @@ node names and seams are fixed; read it before changing any of these.
 ### The interiors
 
 * **Per level:** walls, lining and skirting (`int_white_gloss` inside each
-  owner's walls node), parquet / tile / stone floors with marble thresholds,
+  owner's walls node), window boards under every sill-height window, wet
+  rooms tiled to the door head (`int_tile_white`, the bath kit's tile; no
+  painted skirting there), parquet / tile / stone floors with marble thresholds,
   ceilings at z + h − 0.30, door frames and hinged leaves (`_swing__` nodes,
   hinge in plan_meta), glazed loggia leaves, loggia tiles at z + 0.02.
-* **Cores:** stairs per storey with half landings, four lift shafts with cars
+* **Cores:** stairs per storey with half landings and barred balustrades, four lift shafts with cars
   and landing doors, the stair heads on the roof. Every car stops at L00 on
   the side the sheet draws.
 * **Entrance halls as drawn:** the +0.000 sheet draws the halls' inner walls

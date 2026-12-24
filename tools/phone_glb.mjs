@@ -2,7 +2,8 @@
 /* The street and the neighbourhood for a phone: the same files with half the
  * leaves, web/scene-street.glb -> web/scene-street-m.glb (and -hood).
  *
- *     node tools/phone_glb.mjs
+ *     node tools/phone_glb.mjs           (-m, -t and the -p copies of -m)
+ *     node tools/phone_glb.mjs plain     (only -p, from the -m files on disk)
  *
  * A leaf is a quad of its own that shares no vertex with the next, which is
  * the one thing Draco cannot make small: the crowns are 1.46 MB of the street
@@ -28,7 +29,7 @@ const home = fs.readdirSync( NPX ).map( d => path.join( NPX, d, 'node_modules' )
 	.find( d => fs.existsSync( path.join( d, '@gltf-transform', 'core' ) ) && fs.existsSync( path.join( d, 'draco3dgltf' ) ) );
 if ( ! home ) { console.error( 'no @gltf-transform in the npx cache: run blender/build.py\'s weld step (or npx @gltf-transform/cli@4.5.1) once' ); process.exit( 1 ); }
 const require = createRequire( path.join( home, 'x.js' ) );
-const { NodeIO } = require( '@gltf-transform/core' );
+const { NodeIO, VertexLayout } = require( '@gltf-transform/core' );
 const { KHRDracoMeshCompression, KHRMaterialsEmissiveStrength } = require( '@gltf-transform/extensions' );
 const { mergeDocuments, simplifyPrimitive, weldPrimitive } = require( '@gltf-transform/functions' );
 const { MeshoptSimplifier } = require( 'meshoptimizer' );
@@ -118,6 +119,28 @@ const io = new NodeIO()
 		'draco3d.encoder': await draco3d.createEncoderModule(),
 	} );
 
+/* -p: a phone's two files (-m) as the Draco decoder hands them back - read
+ * back from the -m file itself, so every number is the decoder's own, and
+ * written with nothing to decode and each attribute in an array of its own
+ * (interleaved, the weld would not take them: app.js `fastWeld`). For a phone
+ * without WebAssembly, whose Draco is the JavaScript fallback (index.html,
+ * `__glbPlain`). `node tools/phone_glb.mjs plain` writes only these, from the
+ * -m files as they stand. */
+const ioPlain = new NodeIO().setVertexLayout( VertexLayout.SEPARATE )
+	.registerExtensions( [ KHRDracoMeshCompression, KHRMaterialsEmissiveStrength ] )
+	.registerDependencies( { 'draco3d.decoder': await draco3d.createDecoderModule() } );
+async function writePlain( name ) {
+	const src = path.join( HERE, 'web', name + '-m.glb' ), out = path.join( HERE, 'web', name + '-p.glb' );
+	const doc = await ioPlain.read( src );
+	for ( const e of doc.getRoot().listExtensionsUsed() ) if ( e.extensionName === 'KHR_draco_mesh_compression' ) e.dispose();
+	await ioPlain.write( out, doc );
+	console.log( `${ name }-p: ${ ( fs.statSync( src ).size / 1024 ).toFixed( 0 ) } KB of Draco -> ${ ( fs.statSync( out ).size / 1024 ).toFixed( 0 ) } KB plain` );
+}
+if ( process.argv[ 2 ] === 'plain' ) {
+	for ( const name of [ 'scene-street', 'scene-hood' ] ) await writePlain( name );
+	process.exit( 0 );
+}
+
 /* -m is what a phone is sent; scene-hood-t is the neighbourhood for a desk,
  * which since 2026-12-16 takes the thinned street too (owner: "send desktop
  * the lighter model") but keeps the whole city: leaves thinned, no block
@@ -202,5 +225,6 @@ for ( const [ name, tag ] of [ [ 'scene-street', 'm' ], [ 'scene-hood', 'm' ], [
 		quantizationBits: { POSITION: 14, NORMAL: 10, COLOR: 8, TEX_COORD: 12, GENERIC: 12 } } );
 	await io.write( out, doc );
 	const kb = ( f ) => ( fs.statSync( f ).size / 1024 ).toFixed( 0 );
+	if ( tag === 'm' ) await writePlain( name );
 	console.log( `${ name }-${ tag }: ${ moved } street-tree nodes ${ name === 'scene-street' ? 'out' : 'in' }, leaves ${ was } -> ${ now } triangles${ barkWas ? `, bark ${ barkWas } -> ${ barkNow }` : '' }${ gone ? ', ' + gone + ' back-row pieces gone' : '' }, ${ kb( src ) } KB -> ${ kb( out ) } KB` );
 }

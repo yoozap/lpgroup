@@ -118,7 +118,7 @@ without them.
 * **Cores** (`cores.glb`): `in_<CORE>_stair_<LEVEL>_<kind>__<mat>` per storey
   (the storey that starts at LEVEL), `in_<CORE>_lift<k>_car__metal_dark`
   (one car per shaft, parked at L00, origin at the car floor),
-  `in_<CORE>_lift<k>_<LEVEL>_door__chrome` and `..._door2__chrome` (the two leaves of a closed landing door; they part in the middle - build 5 lift kit, which also adds the static `_frame__`, `_call__`, `_ind__`, `_led__` nodes of every landing; the page does NOT draw `_led__` nor the car's display/arrow dots - app.js `liftKit` draws them live on the `_ind__` / car `int_black` glass, with the car's own doors and the call lamps),
+  `in_<CORE>_lift<k>_<LEVEL>_door__chrome` and `..._door2__chrome` (the two leaves of a closed landing door; they part in the middle - build 5 lift kit, which also adds the static `_frame__`, `_call__`, `_ind__` nodes of every landing, and `_led__` only when built with `LP_LED=1` (shell pass: never drawn, a third of the file); the page does NOT draw `_led__` nor the car's display/arrow dots - app.js `liftKit` draws them live on the `_ind__` / car `int_black` glass, with the car's own doors and the call lamps),
   `in_<CORE>_head_<kind>__<mat>` (inside of the stair head, +37.8 .. +40.2).
 
 ## rooms.json conventions (added by the rooms pass)
@@ -147,12 +147,16 @@ without them.
   So `/^A_L03_/` is every opening of block A on L03, and `/^[AB]_(wall|gable)_L03$/`
   its walls.
 * Whole-block pieces: `<B>_slab_L01`, (`<B>_mass`: gone since build 3, see below), `<B>_roof`, `<B>_parapet`,
-  `<B>_gable_parapet`, `<B>_stairhead`. The 0.1 m shadow gap at the joint
+  `<B>_gable_parapet`, `<B>_stairhead` (built round its roof door's opening),
+  `<B>_roof_metal` (the stair heads' doors and frames, the parapets'
+  counter-flashing, the joint's cover; `frame_bronze`), `<B>_roof_pavers`
+  (the pads at the roof doors; `concrete_loggia`). The 0.1 m shadow gap at the joint
   (x 44.35..44.45) is backed by a filler inside `B_wall_<LEVEL>`/`B_parapet`.
 * Podium: `podium_shell`, `podium_fascia`, `podium_glass`, `podium_interior`,
   `podium_mullions`, `podium_lobby_glass|frame`, `podium_entrance_doors`
   (metal frames + shut glazed leaves), `podium_entrance_door_glass`,
-  `podium_entrance_canopy`, `ramp`, `ramp_walls`. The podium's solid body
+  `podium_entrance_canopy`, `podium_entrance_plates` (number plates, entry
+  panels), `podium_entrance_thresholds`, `ramp`, `ramp_walls`. The podium's solid body
   leaves the three entrance halls (L00 `cores` C1, C2, C3) and the terrace
   stair empty for the interiors; the doors are at `scene_meta.cores[].entrance`.
 * `web/scene_meta.json` (written by `blender/build.py`, only on an export
@@ -384,3 +388,33 @@ without them.
   `int_coffee_top` unchanged). `furn/index.json -> omitted[]` lists drawn
   pieces deliberately not placed, with why (today: the 33-stack's nightstand
   drawn across the bedroom wall into the hall, 8 flats).
+
+## Interior shell (added by the shell pass, `blender/lib_plan.py`)
+
+* **Skirting faces the room.** `band_faces` builds the skirting (and the wet
+  tiles) from the band's room-side edges. Until now every exterior ring
+  was treated as a hole (`r is q.exterior` is never true in shapely 2), so
+  wherever a band ring was wound the other way its board faced the wall and a
+  second face lay in the wall's own plane: much of the skirting was
+  invisible or z-fighting. Same node, same material (`int_white_gloss` in the
+  owner's `walls` node).
+* **Window boards.** Every sill-height window with a flat, hall or corridor
+  behind it (not on the commercial ground floor) gets a painted board (`int_white_gloss`, inside the owner's
+  `walls` node): top at z + 0.90 (the frame's foot), 30 mm thick, 50 mm in
+  front of the lining, 40 mm horns past the reveals, running 30 mm back under
+  the frame. The lining under the window stops at its underside. The street
+  file is untouched (its glass stays flush with the lining).
+* **Wet rooms are tiled** where the floor is tiled: `int_tile_white` (the bath
+  kit's own cladding material, already in materials.js and in every
+  `furn/<L>.glb`) from the floor to z + 2.10, 8 mm proud, as a primitive of the
+  owner's `walls` node; the painted skirting stops at them. Not on the far
+  side of a thin partition (only the wet room's own floor zone), not under a
+  window, cut at the door throats.
+* **Door heads share the jambs' corners** (`flush_head`): a room door's head
+  prism takes its four corners from the wall's own vertices, so it meets the
+  jambs edge to edge (was: up to 4 mm off, a hairline to the ceiling).
+* **Owner seams overlap.** Where `split_owner` cuts one wall into two owners'
+  nodes, each piece runs 6 mm on into the other (inside the wall only), so
+  per-node Draco quantisation can no longer open a crack between them.
+* **Stair balustrade.** `in_<CORE>_stair_<LEVEL>_rail__int_black` now carries
+  16 mm square bars about 0.12 m apart under each flight's rail (tread to rail).

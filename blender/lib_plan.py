@@ -46,6 +46,7 @@ from shapely.geometry import (LineString, MultiPolygon, Point, Polygon, box,
                               GeometryCollection)
 from shapely.ops import unary_union
 import shapely
+import shapely.prepared
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -63,7 +64,17 @@ LIN_IN = 0.06        # lining depth into EXT
 LIN_OUT = 0.012      # lining stands proud of the wall face
 OWN_D = 0.22         # a wall this close to one flat only is that flat's
 BALC_TOP = 0.02      # loggia tiles stand above the slab (CONTRACT)
-LEAF_T = 0.04
+LEAF_T = 0.04        # a room door's leaf
+ENTR_T = 0.06        # a flat's entrance door: a heavier, solid leaf
+DOOR_GAP = 0.003     # leaf to lining, hinge side and latch side (and leaf to leaf in a pair: 2 x)
+HANDLE_Z = 1.02      # lever spindle over the finished floor
+KNUCKLE_R = 0.007    # hinge knuckle radius (14 mm)
+LINE_HEAD = 0.003    # leaf top to the lining head
+STOP_W = 0.012       # the stop: how far the rebate's lip stands into the opening
+STOP_CLR = 0.002     # leaf back face to the stop
+ARCH_W = 0.070       # architrave width, mitred at the head
+ARCH_P = 0.015       # ...and how far it stands proud of the wall
+LINE_T = 0.035       # lining thickness where no leaf end says where the jamb is
 RISER_MAX = 0.19
 GOING_MIN = 0.25
 WAIST = 0.25         # flight soffit below the pitch line / landing slab
@@ -71,6 +82,25 @@ RAIL_H = 0.90
 SKIRT_H = 0.08       # skirting board: height, and how far it stands off the wall
 SKIRT_T = 0.012
 SILL_T = 0.006       # a door threshold where two floor finishes meet stands this proud
+# Window boards. The street file sets every window's glass back face flush
+# with the interior's lining (lib_building GLASS_Y: the deep reveal is all
+# outside), so from a room a window was a pane in the wall plane over a 12 mm
+# lip of lining. A painted board under it is what a room's window has: its
+# top is the frame's foot (WIN_SILL), it runs back under the frame and stands
+# BOARD_PROUD in front of the lining, with horns past both reveals.
+BOARD_T = 0.03       # board thickness
+BOARD_PROUD = 0.05   # front edge in front of the lining face
+BOARD_HORN = 0.04    # past each reveal, along the wall
+BOARD_BACK = 0.03    # behind the wall face, under the frame (hidden)
+# Wet rooms: wall tile (int_tile_white, the bath kit's own) from the floor to
+# the door head, TILE_T proud of the wall, where the floor is tiled; the
+# painted skirting stops at them.
+TILE_H = 2.10
+TILE_T = 0.008
+# Stair balustrade: square bars from the treads to the rail, about this far
+# apart (a 100 mm sphere must not pass), and the rail they carry.
+BAL_PITCH = 0.12
+BAL_W = 0.016
 LEVELS_BUILT = ['L00', 'L01', 'L02', 'L03', 'L04', 'L05', 'L06', 'L07',
                 'L08', 'L09', 'L10']
 CORES = ('C1', 'C2', 'C3')
@@ -89,6 +119,7 @@ MAT_TREAD = 'int_stone_dark'
 MAT_STAIR = 'concrete_frame'
 MAT_METAL = 'metal_dark'
 MAT_CEIL = 'int_wall'
+MAT_WTILE = 'int_tile_white'      # wet-room walls: the bath kit's own cladding (furn_kit_bath TILE)
 
 R3 = lambda v: round(float(v), 3)
 
@@ -1110,44 +1141,371 @@ def sealed_room_doors(lv, u, doors, W):
     return made
 
 
+def _lever(H, face_y, o, sx, zc, toward=-1):
+    """A lever handle on a square rose, on the leaf face at y = face_y whose
+    outward normal is o (+1 / -1 along local y): spindle at x = sx, the
+    lever pointing `toward` (-1 = to the hinge, as levers do), at zc.
+    No face that is against the leaf, inside another piece or underneath
+    (the eye is always above 1.02) is built."""
+    def Y(d):
+        return face_y + o * d
+    back = ('-y',) if o > 0 else ('+y',)
+    # rose 50 x 50, 8 mm
+    H.box(sx - 0.025, min(Y(0), Y(0.008)), zc - 0.025, sx + 0.025, max(Y(0), Y(0.008)), zc + 0.025,
+          skip=back + ('-z',))
+    # neck 18 x 18 out to 50 mm (its ends are inside the rose and the lever)
+    H.box(sx - 0.009, min(Y(0.008), Y(0.050)), zc - 0.009, sx + 0.009, max(Y(0.008), Y(0.050)), zc + 0.009,
+          skip=('-y', '+y', '-z'))
+    # the lever, 125 mm from the spindle, 18 high, 16 deep
+    xa, xb = sorted((sx + 0.009 * -toward, sx + 0.125 * toward))
+    H.box(xa, min(Y(0.050), Y(0.066)), zc - 0.009, xb, max(Y(0.050), Y(0.066)), zc + 0.009, skip=('-z',))
+
+
 def leaf_mesh(geo, style, w, vs, hgt):
     """Shared leaf mesh in the node's local frame: x along the shut leaf
-    from the hinge, y = vs * thickness, z up from the floor."""
+    from the hinge, y = vs * thickness (into the wall), z up from the floor.
+
+    The node's origin - the pivot plan_meta's `hinge` gives the page - is
+    the knuckle line of the hinges: on the leaf's swing face, at its hinge
+    edge. The leaf stands GAP off it (and off the latch jamb), so it turns
+    about its own front corner and folds into the opening when it is
+    opened, never back through its lining. The knuckles are centred on the
+    pivot, so they turn on the spot and can be part of the leaf.
+
+    A leaf: front, back and both edges (its top is 2.08 up and its bottom
+    10 mm off the floor - nobody sees either). Lever handles on square
+    roses both sides at 1.02, a latch face on the edge, two knuckles (a
+    flat's entrance door is also heavier, 60 mm, with longer knuckles, a
+    cylinder escutcheon and a door viewer)."""
     mid = 'leaf_%s_%d_%s_%d' % (style, round(w * 100), 'p' if vs > 0 else 'n', round(hgt * 100))
     if mid in geo.shared:
         return mid
-    t = LEAF_T * vs
+    T = (ENTR_T if style == 'entrance' else LEAF_T)
+    t = T * vs
     y0, y1 = sorted((0.0, t))
-    L = w - 0.006
+    x0, L = DOOR_GAP, w - DOOR_GAP
+    zb = 0.010
     if style == 'glazed':
         fr = 0.07
         F = Faces()
-        F.box(0.003, y0, 0.01, 0.003 + fr, y1, hgt)
-        F.box(L - fr, y0, 0.01, L, y1, hgt)
-        F.box(0.003 + fr, y0, 0.01, L - fr, y1, 0.01 + 0.12)
-        F.box(0.003 + fr, y0, hgt - fr, L - fr, y1, hgt)
+        # stiles full height (their ends are under the leaf and over the eye),
+        # rails between them (their ends are against the stiles)
+        F.box(x0, y0, zb, x0 + fr, y1, hgt, skip=('-z', '+z'))
+        F.box(L - fr, y0, zb, L, y1, hgt, skip=('-z', '+z'))
+        F.box(x0 + fr, y0, zb, L - fr, y1, zb + 0.12, skip=('-z', '-x', '+x'))
+        F.box(x0 + fr, y0, hgt - fr, L - fr, y1, hgt, skip=('+z', '-x', '+x'))
         geo.shared_faces(mid, MAT_TRIM, F.v, F.f)
+        # the pane: its two faces; its edges are in the frame's glazing groove
         G = Faces()
         ym = 0.5 * (y0 + y1)
-        G.box(0.003 + fr, ym - 0.004, 0.13, L - fr, ym + 0.004, hgt - fr)
+        G.box(x0 + fr, ym - 0.004, zb + 0.12, L - fr, ym + 0.004, hgt - fr, skip=('-x', '+x', '-z', '+z'))
         geo.shared_faces(mid, MAT_GLASS, G.v, G.f)
-        H = Faces()
     else:
         F = Faces()
-        F.box(0.003, y0, 0.01, L, y1, hgt)
+        F.box(x0, y0, zb, L, y1, hgt, skip=('-z', '+z'))
         geo.shared_faces(mid, MAT_ENTR if style == 'entrance' else MAT_LEAF, F.v, F.f)
-        H = Faces()
-    # lever handles on both faces
-    hx = L - 0.075
-    for yy, d in ((y0, -1), (y1, 1)):
-        H.box(hx - 0.11, yy + d * 0.045, 1.0, hx + 0.01, yy + d * 0.065, 1.025)
-        H.box(hx - 0.01, min(yy, yy + d * 0.045), 0.99, hx + 0.01, max(yy, yy + d * 0.045), 1.035, )
+    H = Faces()
+    # backset of the latch: 60 mm in a solid leaf; on a glazed leaf the rose
+    # sits in the middle of its 70 mm stile, not half on the glass
+    sx = L - (0.035 if style == 'glazed' else 0.060)
+    zc = HANDLE_Z
+    for yy, o in ((y0, -1), (y1, 1)):
+        _lever(H, yy, o, sx, zc)
+    # the latch's forend on the leaf edge (18 x 160 on a 40 mm leaf)
+    lo, hi = min(y0, y1), max(y0, y1)
+    H.box(L, lo + 0.011, zc - 0.08, L + 0.0008, hi - 0.011, zc + 0.08, skip=('-x', '-y', '+y', '-z', '+z'))
+    if style == 'entrance':
+        # a cylinder escutcheon under the lever, both faces, and a viewer
+        for yy, o in ((y0, -1), (y1, 1)):
+            sk = ('-y',) if o > 0 else ('+y',)
+            H.box(sx - 0.019, min(yy, yy + o * 0.009), zc - 0.115, sx + 0.019, max(yy, yy + o * 0.009), zc - 0.060,
+                  skip=sk + ('-z',))
+            # the viewer: a small boss at eye height in the middle of the
+            # leaf (18 mm, 8 proud; square - at 10 px nobody counts its sides)
+            vx = 0.5 * (x0 + L)
+            H.box(vx - 0.009, min(yy, yy + o * 0.008), 1.50 - 0.009, vx + 0.009, max(yy, yy + o * 0.008), 1.50 + 0.009,
+                  skip=sk + ('-z',))
     geo.shared_faces(mid, MAT_HANDLE, H.v, H.f)
+    # the knuckles, on the pivot: 14 mm; 100 mm long, 120 on the heavy
+    # entrance leaf. Four sides, no caps: half of each is in the leaf and
+    # the lining at any angle, and it is 5 px across from the middle of a
+    # room - a round barrel cost twice the triangles for nothing seen.
+    K = Faces()
+    kl = 0.12 if style == 'entrance' else 0.10
+    for zk in (0.20, hgt - 0.20 - kl):
+        K.box(-KNUCKLE_R, -KNUCKLE_R, zk, KNUCKLE_R, KNUCKLE_R, zk + kl, skip=('-z', '+z'))
+    geo.shared_faces(mid, MAT_TRIM if style == 'glazed' else MAT_HANDLE, K.v, K.f)
     return mid
+
+
+def leaf_style(d):
+    """(style, leaf top over the floor) of a door record."""
+    style = 'glazed' if d['kind'] in ('balcony', 'street') or d.get('glazed') else (
+        'entrance' if d['kind'] == 'entrance' else 'room')
+    return style, (BDOOR_H if d['kind'] == 'balcony' else DOOR_H) - 0.02
+
+
+def door_body(d, T=LEAF_T):
+    """+1 / -1: which way along the throat's n the wall body lies from the
+    face the leaf hangs on - the face it swings to. A leaf's thickness goes
+    from its knuckle line away from its swing, so the leaf, its stop and its
+    lining all follow from this one sign.
+
+    It is taken from the wall's middle against the hinge (the sheet draws a
+    hinge on the face the door opens to), unless the leaf opens toward the
+    wall's body (10 of 926 doors: the hinge drawn inside a thick wall, on
+    the face away from the swing). Hung that way its thickness would turn
+    into its own hinge jamb when opened and sweep through its stop; it is
+    hung from the other face instead, when the leaf and its stop fit in the
+    wall that way."""
+    a, n, a0, a1, c0, c1, t0 = d['frame']
+    body = 1 if 0.5 * (c0 + c1) >= t0 else -1
+    oe, h = d['open_end'], d['hinge']
+    if ((oe[0] - h[0]) * n[0] + (oe[1] - h[1]) * n[1]) * body > 0:
+        b2 = -body
+        u2 = (t0 - (c0 if b2 > 0 else c1)) * b2
+        if -0.01 <= u2 and u2 + T + STOP_CLR <= (c1 - c0) - 0.008:
+            return b2
+    return body
+
+
+def door_lining(F, ds, z, walls=None):
+    """The frame of one door throat (`ds`: the leaves that close it - one,
+    or the two of a pair), as a joiner builds it: a wrap-round lining the
+    depth of the wall, rebated, with its architraves on both faces.
+
+    * The jambs stand where the leaves end: the leaf hangs DOOR_GAP off the
+      hinge jamb and stops DOOR_GAP short of the latch jamb (or of its
+      partner), and the head is LINE_HEAD over the leaf's top.
+    * The rebate: from the leaf's swing face to just behind its back face
+      the jamb is plain; behind that a STOP_W lip (the stop) stands into
+      the opening, on the jambs and the head, so a shut leaf closes against
+      it and no light shows round it.
+    * Architraves ARCH_W wide, ARCH_P proud, both faces, mitred at the head,
+      flush with the lining's faces (one wrap-round section, the way frames
+      for these walls are sold); their outer edges reach 10 mm into the
+      wall so an uneven face never shows a slot behind them. Where a
+      crossing wall comes closer than ARCH_W to the opening (a door in a
+      room's corner) the architrave on that side is cut down to the room
+      there is, as a joiner scribes it, instead of running into the wall.
+      `walls` (a prepared geometry of every wall) says where they are.
+
+    Only faces that can be seen are built: the lining's faces in the
+    opening (the stop and its step included), and each architrave's front
+    and outer edges (its top is 2.15 up, over every eye); the wall under
+    them is never seen. F gets MAT_TRIM. Returns the ends that are odd."""
+    d = ds[0]
+    a, n, a0, a1, c0, c1, t0 = d['frame']
+    ends = []
+    for e in ds:
+        ends += [dot(e['hinge'], a), dot(e['closed_end'], a)]
+    J0, J1 = min(ends), max(ends)
+    E0, E1 = J0, J1                               # where the leaves end
+    # A leaf that does not reach the throat's end (a 0.80 leaf in a 1.30
+    # throat: the sheet draws the opening wider than its door) does not get
+    # a jamb in mid-air: that end keeps a plain lining at the wall, LINE_T
+    # in, and the frame is filled from there to the leaf with a fixed panel
+    # flush with the shut leaf (below) - a door with a side panel, as such
+    # an opening is fitted - instead of the leaf hanging 0.2 m off its jamb.
+    odd = []
+    # (an architrave covers a jamb up to ARCH_W - 10 mm in from the wall's
+    # end; further in, the hollow behind the jamb would show)
+    if not (a0 - 0.01 <= J0 <= a0 + ARCH_W - 0.01):
+        J0 = a0 + LINE_T
+        odd.append('lo')
+    if not (a1 - ARCH_W + 0.01 <= J1 <= a1 + 0.01):
+        J1 = a1 - LINE_T
+        odd.append('hi')
+    D = c1 - c0
+    T = max(ENTR_T if leaf_style(e)[0] == 'entrance' else LEAF_T for e in ds)
+    body = door_body(d, T)
+    cs = c0 if body > 0 else c1                   # the swing face of the wall
+    hh = max(leaf_style(e)[1] for e in ds)
+
+    def P(s, u, zz):
+        t = cs + body * u
+        return (a[0] * s + n[0] * t, a[1] * s + n[1] * t, zz)
+
+    nu = (body * n[0], body * n[1], 0.0)          # into the wall from the swing face
+    mu = (-nu[0], -nu[1], 0.0)
+    ax = (a[0], a[1], 0.0)
+    mx = (-a[0], -a[1], 0.0)
+    uL0 = (t0 - cs) * body                        # the leaf's swing face (~0)
+    uF, uB = -ARCH_P, D + ARCH_P                  # the architraves' fronts
+    uS = uL0 + T + STOP_CLR                       # where the stop starts
+    stop = uS < D - 0.008
+    Hh = z + hh + LINE_HEAD
+    Hs = Hh - STOP_W if stop else Hh
+    W_ = STOP_W if stop else 0.0
+    uSf = uS if stop else uB
+    # the side panels: front, back and the edge the leaf closes against
+    # (its top is under the head, its other edge in the lining's rebate)
+    for side, Pa, Pb, Ee, hint in (('lo', J0, E0, E0, ax), ('hi', E1, J1, E1, mx)):
+        if side not in odd or Pb - Pa < 0.02:
+            continue
+        uP0, uP1 = uL0, uL0 + T
+        F.quad([P(Pa, uP0, z), P(Pb, uP0, z), P(Pb, uP0, Hh), P(Pa, uP0, Hh)], mu)
+        F.quad([P(Pa, uP1, z), P(Pb, uP1, z), P(Pb, uP1, Hh), P(Pa, uP1, Hh)], nu)
+        F.quad([P(Ee, uP0, z), P(Ee, uP1, z), P(Ee, uP1, Hh), P(Ee, uP0, Hh)], hint)
+    for J, sg in ((J0, 1), (J1, -1)):
+        hint = ax if sg > 0 else mx
+        F.quad([P(J, uF, z), P(J, uSf, z), P(J, uSf, Hh), P(J, uF, Hh)], hint)
+        if stop:
+            Js = J + sg * STOP_W
+            F.quad([P(J, uS, z), P(Js, uS, z), P(Js, uS, Hs), P(J, uS, Hs)], mu)
+            F.quad([P(Js, uS, z), P(Js, uB, z), P(Js, uB, Hs), P(Js, uS, Hs)], hint)
+    F.quad([P(J0, uF, Hh), P(J1, uF, Hh), P(J1, uSf, Hh), P(J0, uSf, Hh)], (0, 0, -1))
+    if stop:
+        F.quad([P(J0, uS, Hs), P(J1, uS, Hs), P(J1, uS, Hh), P(J0, uS, Hh)], mu)
+        F.quad([P(J0 + W_, uS, Hs), P(J1 - W_, uS, Hs), P(J1 - W_, uB, Hs), P(J0 + W_, uB, Hs)], (0, 0, -1))
+    def edge(s0, s1, uo, uw):
+        # where an architrave running from s0 out to s1 on this face has to
+        # stop: the first crossing wall on the way, less a joiner's 5 mm
+        if walls is None:
+            return s1
+        sg = 1 if s1 > s0 else -1
+        uq = uw + uo * 0.004
+        k, span = 0.005, abs(s1 - s0)
+        while k <= span + 1e-6:
+            q = P(s0 + sg * k, uq, 0.0)
+            if walls.contains(Point(q[0], q[1])):
+                return s0 + sg * max(0.010, k - 0.010)
+            k += 0.005
+        return s1
+
+    for uw, uo, Ja, Jb, Hf in ((0.0, -1, J0, J1, Hh), (D, 1, J0 + W_, J1 - W_, Hs)):
+        uf = uw + uo * ARCH_P
+        ui = uw - uo * 0.010
+        front = nu if uo > 0 else mu
+        zt = Hf + ARCH_W
+        A0, B0 = edge(Ja, Ja - ARCH_W, uo, uw), edge(Jb, Jb + ARCH_W, uo, uw)
+        F.quad([P(A0, uf, z), P(Ja, uf, z), P(Ja, uf, Hf), P(A0, uf, zt)], front)
+        F.quad([P(Jb, uf, z), P(B0, uf, z), P(B0, uf, zt), P(Jb, uf, Hf)], front)
+        F.quad([P(Ja, uf, Hf), P(Jb, uf, Hf), P(B0, uf, zt), P(A0, uf, zt)], front)
+        F.quad([P(A0, ui, z), P(A0, uf, z), P(A0, uf, zt), P(A0, ui, zt)], mx)
+        F.quad([P(B0, ui, z), P(B0, uf, z), P(B0, uf, zt), P(B0, ui, zt)], ax)
+    return odd
 
 
 SKIRT = True
 seen_sill = set()
+
+
+def band_faces(F, band, walls_b, z0, z1):
+    """The faces of a thin band laid against the walls (a skirting, a wall
+    tile) that look into the room: one vertical quad per band edge whose
+    outside is not wall, from z0 to z1. The faces against the wall are
+    never seen and are not built."""
+    for q in polys(band.simplify(0.003), 0.0005):
+        # (`r is q.exterior` was always False - shapely hands out a new ring
+        # object on every access - so every exterior ring took the holes'
+        # rule: a ring wound the "wrong" way got its board's face turned to
+        # the wall and a second face in the wall's own plane. Half the
+        # skirting looked at the plaster, the rest fought it.)
+        for is_ext, r in [(True, q.exterior)] + [(False, h_) for h_ in q.interiors]:
+            cs = list(r.coords)
+            ccw = r.is_ccw
+            for (ax_, ay_), (bx_, by_) in zip(cs[:-1], cs[1:]):
+                L_ = math.hypot(bx_ - ax_, by_ - ay_)
+                if L_ < 1e-4:
+                    continue
+                # outward normal of this edge (away from the band)
+                ex, ey = (bx_ - ax_) / L_, (by_ - ay_) / L_
+                nx_, ny_ = (ey, -ex) if ccw == is_ext else (-ey, ex)
+                mx_, my_ = 0.5 * (ax_ + bx_) + nx_ * 0.005, 0.5 * (ay_ + by_) + ny_ * 0.005
+                if walls_b.contains(Point(mx_, my_)):
+                    continue
+                F.quad([(ax_, ay_, z0), (bx_, by_, z0), (bx_, by_, z1), (ax_, ay_, z1)], (nx_, ny_, 0))
+
+
+def wall_face_at(W, o, nv):
+    """Where the room face of the wall an opening stands in lies, measured
+    along nv (the unit normal of the opening line pointing into the room)
+    from the opening's line: probed through the wall just past each jamb."""
+    aa, bb = o['a'], o['b']
+    dv = unit((bb[0] - aa[0], bb[1] - aa[1]))
+    got = []
+    for p, sg in ((aa, -1), (bb, 1)):
+        for off in (0.08, 0.15):
+            c = (p[0] + dv[0] * sg * off, p[1] + dv[1] * sg * off)
+            ln = LineString([(c[0] - nv[0] * 0.4, c[1] - nv[1] * 0.4), (c[0] + nv[0] * 0.6, c[1] + nv[1] * 0.6)])
+            for u0, u1 in interval_hits(ln, W):
+                # the wall piece that holds the opening's line (t = 0 at u = 0.4)
+                if u0 - 0.02 <= 0.4 <= u1 + 0.02 and u1 - u0 < 0.6:
+                    got.append(u1 - 0.4)
+                    break
+            else:
+                continue
+            break
+    if not got:
+        return o.get('wall_depth', 0.2) / 2
+    return sum(got) / len(got)
+
+
+def flush_head(W, d):
+    """The wall over a room door: the throat between the jambs, its four
+    corners taken from the jambs' own corners. The throat is measured on
+    the leaf's own axes, which run a few tenths of a degree off the wall's,
+    so its corners stood up to 4 mm off the wall's: the head and the jamb
+    beside it met in a step, and Draco (each corner quantised on its own)
+    opened it into a hairline from the door head to the ceiling (the C1
+    hall, survey 2026-12-24). With the jambs' corners the two prisms share
+    the vertical edge exactly, and the head's faces run corner to corner."""
+    a, n, a0, a1, c0, c1, t0 = d['frame']
+    g = d['gap']
+
+    def R(s0, s1, u0, u1):
+        return Polygon([(a[0] * s + n[0] * t, a[1] * s + n[1] * t)
+                        for s, t in ((s0, u0), (s1, u0), (s1, u1), (s0, u1))])
+    near = W.intersection(R(a0 - 0.15, a1 + 0.15, c0 - 0.05, c1 + 0.05))
+    pts = []
+    for q in polys(near, 0.0):
+        for r in [q.exterior] + list(q.interiors):
+            pts.extend(r.coords[:-1])
+    out = []
+    for s, t in ((a0, c0), (a1, c0), (a1, c1), (a0, c1)):
+        c = (a[0] * s + n[0] * t, a[1] * s + n[1] * t)
+        best = None
+        for p in pts:
+            dd = math.hypot(p[0] - c[0], p[1] - c[1])
+            if dd < 0.015 and (best is None or dd < best[0]):
+                best = (dd, p)
+        if best is None:
+            return g
+        out.append(best[1])
+    head = Polygon(out)
+    if not head.is_valid or head.area < 0.8 * g.area:
+        return g
+    return head
+
+
+def window_board(lv, W, wg):
+    """The board under one window, or None when no room is behind it.
+    Returns (owner token, Faces) in the plan frame."""
+    o = wg['rec']
+    aa, bb = o['a'], o['b']
+    wd = math.hypot(bb[0] - aa[0], bb[1] - aa[1])
+    if wd < 0.3:
+        return None
+    dv = unit((bb[0] - aa[0], bb[1] - aa[1]))
+    nv = (-dv[1], dv[0])
+    c = (0.5 * (aa[0] + bb[0]), 0.5 * (aa[1] + bb[1]))
+    inside = ('unit', 'corr', 'hall', 'comm')
+    sp = None
+    for sg in (1, -1):
+        s_ = lv.space_at((c[0] + nv[0] * sg * 0.45, c[1] + nv[1] * sg * 0.45))
+        if s_[0] in inside:
+            sp, nv = s_, (nv[0] * sg, nv[1] * sg)
+            break
+    if sp is None:
+        return None
+    face = wall_face_at(W, o, nv)
+    t0, t1 = face - BOARD_BACK, face + LIN_OUT + BOARD_PROUD
+    zt = lv.z + WIN_SILL
+    F = Faces()
+    tm = 0.5 * (t0 + t1)
+    F.obox((c[0] + nv[0] * tm, c[1] + nv[1] * tm), dv, nv, wd / 2 + BOARD_HORN, (t1 - t0) / 2, zt - BOARD_T, zt)
+    return (sp[1] if sp[0] in ('unit', 'hall') else None, F)
 
 
 HOUSE_IN = 2.73      # L01 walls round the terrace stair stop here (the street's house: 2.75 high)
@@ -1439,6 +1797,7 @@ def build_level(plan, lid, geo, lay, report):
     LIN = clean(LIN)
 
     excl = lv.owner_regions()
+    boards = []           # window boards: (token, Faces) - built with the skirting
     wall_groups = []      # (geom, z0, z1, top)
     wall_groups.append((WI, z, z + h, True))
     wall_groups.append((LIN, z, z + h, True))
@@ -1455,12 +1814,19 @@ def build_level(plan, lid, geo, lay, report):
             pc = grow(d['gap'], LIN_OUT).intersection(grow(lv.SP, LIN_IN)).difference(WI).difference(LIN)
             wall_groups.append((pc, z + head, z + h, False))
         else:
-            wall_groups.append((d['gap'], z + DOOR_H, z + h, False))
+            wall_groups.append((flush_head(W, d), z + DOOR_H, z + h, False))
     for wg in win_gaps:
         if wg['door']:
             continue        # the door's own head covers it
         pc = grow(wg['gap'], LIN_OUT).intersection(grow(lv.SP, LIN_IN)).difference(WI).difference(LIN)
-        wall_groups.append((pc, z, z + WIN_SILL, True))
+        bd = window_board(lv, W, wg) if lv.kind != 'commercial' else None
+        if bd is not None:
+            # the lining under the window stops under the board: no top of
+            # its own in the board's plane
+            wall_groups.append((pc, z, z + WIN_SILL - BOARD_T, False))
+            boards.append(bd)
+        else:
+            wall_groups.append((pc, z, z + WIN_SILL, True))
         wall_groups.append((pc, z + WIN_HEAD, z + h, False))
     for s in lift_stops:
         if s['gap'] is not None:
@@ -1484,10 +1850,21 @@ def build_level(plan, lid, geo, lay, report):
                     capped.append((inn, z0, z + HOUSE_IN, True))
             wall_groups = capped
     # wall groups into owner pieces
+    # Where a wall changes owner along its face (a flat's wall running on as
+    # a party or corridor wall) the two pieces are different nodes, and each
+    # node is quantised on its own grid (Draco, 14 bits over the node: ~5 mm
+    # on a level-wide node). The shared edge came out up to 2 mm apart: a
+    # hairline through the wall from floor to ceiling, the room behind
+    # showing through (the C1 hall, survey 2026-12-24). Each piece runs
+    # SEAM on into its neighbour, inside the wall only.
+    SEAM = 0.006
     for g, z0, z1, top in wall_groups:
         if g.is_empty:
             continue
-        for tok, piece in lv.split_owner(g, excl):
+        pieces = lv.split_owner(g, excl)
+        for tok, piece in pieces:
+            if len(pieces) > 1:
+                piece = grow(piece, SEAM).intersection(g)
             geo.prism(nm(tok, 'walls', MAT_WALL), MAT_WALL, piece, z0, z1, top=top, bottom=not top and z0 > z + 0.01)
 
     # ---------------------------------------------------------- stairs here
@@ -1542,6 +1919,7 @@ def build_level(plan, lid, geo, lay, report):
             geo.prism(nm(u['token'], 'loggia', MAT_TILE), MAT_TILE, b, z, z + BALC_TOP, top=True, sides=True)
         u['rooms_meta'] = rm_meta
         u['tile'] = tile
+        u['wetg'] = U(wet) if wet else Polygon()
         meta_units.append(u)
     # corridor / common
     corr = lv.corr.difference(hole_floor).difference(shaft_g)
@@ -1571,6 +1949,10 @@ def build_level(plan, lid, geo, lay, report):
                     [lv.corr, lv.loggias, lv.commercial] + [hp for _, hp in lv.halls]).buffer(0.002)
     leaf_n = 0
     seen_gap = set()
+    walls_p = shapely.prepared.prep(U([WI, LIN, EXT]))
+    gap_doors = defaultdict(list)
+    for d in doors:
+        gap_doors[d['gap_key']].append(d)
     for d in doors:
         tok = d['owner']
         a, n, a0, a1, c0, c1, t0 = d['frame']
@@ -1585,22 +1967,17 @@ def build_level(plan, lid, geo, lay, report):
             geo.prism(nm(tok, 'threshold', fmat), fmat, thr, z, z, top=True, sides=False)
         if not d['ext'] and first:
             F = Faces()
-            cc0, cc1 = c0 - 0.012, c1 + 0.012
-            for s0, s1 in ((a0, a0 + 0.025), (a1 - 0.025, a1)):
-                F.obox(((s0 + s1) / 2 * a[0] + (cc0 + cc1) / 2 * n[0], (s0 + s1) / 2 * a[1] + (cc0 + cc1) / 2 * n[1]),
-                       a, n, (s1 - s0) / 2, (cc1 - cc0) / 2, z, z + DOOR_H)
-            F.obox(((a0 + a1) / 2 * a[0] + (cc0 + cc1) / 2 * n[0], (a0 + a1) / 2 * a[1] + (cc0 + cc1) / 2 * n[1]),
-                   a, n, (a1 - a0) / 2 - 0.025, (cc1 - cc0) / 2, z + DOOR_H - 0.025, z + DOOR_H)
+            odd = door_lining(F, gap_doors[d['gap_key']], z, walls_p)
+            if odd:
+                report.setdefault('lining_at_wall', []).append([lid, d['id'], tok, odd])
             geo.faces(nm(tok, 'frames', MAT_TRIM), MAT_TRIM, F.v, F.f)
         # the leaf
         hinge, closed = d['hinge'], d['closed_end']
         w = math.hypot(closed[0] - hinge[0], closed[1] - hinge[1])
-        tm = 0.5 * (c0 + c1)
-        body = 1 if tm >= t0 else -1
+        style, hgt = leaf_style(d)
+        body = door_body(d, ENTR_T if style == 'entrance' else LEAF_T)
         nb = (n[0] * body, n[1] * body)
         vs = 1 if (nb[0] * a[1] + (-nb[1]) * a[0]) > 0 else -1
-        style = 'glazed' if d['kind'] in ('balcony', 'street') or d.get('glazed') else ('entrance' if d['kind'] == 'entrance' else 'room')
-        hgt = (BDOOR_H if d['kind'] == 'balcony' else DOOR_H) - 0.02
         mid = leaf_mesh(geo, style, w, vs, hgt)
         node = nm(tok, d['id'] + '_swing', MAT_TRIM if style == 'glazed' else (MAT_ENTR if style == 'entrance' else MAT_LEAF))
         geo.instance(node, mid, (hinge[0], hinge[1], z), math.atan2(-a[1], a[0]))
@@ -1620,39 +1997,52 @@ def build_level(plan, lid, geo, lay, report):
         owners = [(u['token'], u['poly']) for u in lv.units] + [(None, lv.corr)] + list(lv.halls)
         if not lv.commercial.is_empty:
             owners.append((None, lv.commercial))
+        wb = WALLS.buffer(0.002)
+        wcut = grow(U([wg['gap'] for wg in win_gaps if not wg['door']]), 0.005)
+        wet_of = {u['token']: u.get('wetg', Polygon()) for u in lv.units}
         for tok, fp in owners:
             if fp.is_empty:
                 continue
             if tok is None or tok in [t for t, _ in lv.halls]:
                 fp = fp.difference(hole_floor).difference(shaft_g)
             free = fp.difference(WALLS)
+            # wet rooms are tiled to the door head: the tile is their
+            # skirting (a painted board along a tiled wall was a joiner's
+            # wince), the painted board runs round the dry rooms only
+            wet = wet_of.get(tok)
+            wetz = Polygon()
+            if wet is not None and not wet.is_empty:
+                # the tiled floor's reach (the drawn rooms stop up to ~8 cm
+                # short of their walls), but only the wet room's own floor:
+                # 10 cm also reaches through a thin partition, and the
+                # bedroom on the far side came out tiled
+                wz = grow(wet, 0.10).intersection(free).difference(cut)
+                wetz = U([q for q in polys(wz, 0.0005) if q.intersection(wet).area > 0.5 * q.area])
             band = grow(WALLS, SKIRT_T).intersection(free).difference(cut)
+            if not wetz.is_empty:
+                band = band.difference(grow(wetz, 0.002))
             band = U([q for q in polys(band, 0.0005) if q.buffer(-0.004).area > 0])
-            if band.is_empty:
-                continue
-            # the top and the faces that look into the room; the faces
-            # against the wall are never seen (half the triangles)
-            F = Faces()
-            wb = WALLS.buffer(0.002)
-            for q in polys(band.simplify(0.003), 0.0005):
-                for r in [q.exterior] + list(q.interiors):
-                    cs = list(r.coords)
-                    ccw = r.is_ccw
-                    for (ax_, ay_), (bx_, by_) in zip(cs[:-1], cs[1:]):
-                        L_ = math.hypot(bx_ - ax_, by_ - ay_)
-                        if L_ < 1e-4:
-                            continue
-                        # outward normal of this edge (away from the band)
-                        ex, ey = (bx_ - ax_) / L_, (by_ - ay_) / L_
-                        nx_, ny_ = (ey, -ex) if ccw == (r is q.exterior) else (-ey, ex)
-                        mx_, my_ = 0.5 * (ax_ + bx_) + nx_ * 0.005, 0.5 * (ay_ + by_) + ny_ * 0.005
-                        if wb.contains(Point(mx_, my_)):
-                            continue
-                        F.quad([(ax_, ay_, z), (bx_, by_, z), (bx_, by_, z + SKIRT_H), (ax_, ay_, z + SKIRT_H)],
-                               (nx_, ny_, 0))
             node = nm(tok, 'walls', MAT_WALL)
-            geo.faces(node, MAT_TRIM, F.v, F.f)
-            # a 12 mm top is all but invisible: the board is the one face
+            if not band.is_empty:
+                # the faces that look into the room; the faces against the
+                # wall are never seen (half the triangles). A 12 mm top is
+                # all but invisible: the board is the one face.
+                F = Faces()
+                band_faces(F, band, wb, z, z + SKIRT_H)
+                geo.faces(node, MAT_TRIM, F.v, F.f)
+            if not wetz.is_empty:
+                tb = grow(WALLS, TILE_T).intersection(wetz).difference(cut).difference(wcut)
+                tb = U([q for q in polys(tb, 0.0005) if q.buffer(-0.003).area > 0])
+                if not tb.is_empty:
+                    F = Faces()
+                    band_faces(F, tb, wb, z, z + TILE_H)
+                    geo.faces(node, MAT_WTILE, F.v, F.f)
+                    report.setdefault('wet_tile_m2', {}).setdefault(lid, 0.0)
+                    report['wet_tile_m2'][lid] = round(report['wet_tile_m2'][lid] + tb.length / 2 * TILE_H, 1)
+        for tok, F in boards:
+            geo.faces(nm(tok, 'walls', MAT_WALL), MAT_TRIM, F.v, F.f)
+        if boards:
+            report.setdefault('window_boards', {})[lid] = len(boards)
         wet_all = U([u['tile'] for u in meta_units if not u['tile'].is_empty])
         for d in doors:
             if d['kind'] != 'room' or d['gap_key'] in seen_sill:
@@ -1928,6 +2318,35 @@ def build_flight2(T, B, st, band, s_start, s_end, z0, z1):
            (-up[0] * 0.3, -up[1] * 0.3, -1))
 
 
+def balusters(F, k, t, s_start, s_end, z0, z1, n, h=RAIL_H, w=0.05):
+    """The bars under a flight's rail (rail_beam's line t, s_start at z0 ->
+    s_end at z1): BAL_W square, about BAL_PITCH apart, each from the tread
+    it stands on to the rail's underside. A flight's rail on two posts and
+    nothing between them was a fence nobody may lean on (survey 2026-12-24).
+    Four sides each - the ends are in the tread and the rail."""
+    def P2(s, tt):
+        return (s, tt) if k == 0 else (tt, s)
+    L = abs(s_end - s_start)
+    if L < 0.3 or n < 2:
+        return
+    sg = 1 if s_end > s_start else -1
+    g = L / (n - 1)
+    R = (z1 - z0) / n
+    m = int(math.ceil(L / BAL_PITCH))
+    hw = BAL_W / 2
+    for i in range(m):
+        u = (i + 0.5) * L / m
+        if u < 0.06 or u > L - 0.06:
+            continue          # the end posts stand there
+        tread = min(int(u / g), n - 2)
+        zb = z0 + (tread + 1) * R
+        zt = z0 + h + (z1 - z0) * u / L - w / 2
+        if zt - zb < 0.2:
+            continue
+        x, y = P2(s_start + sg * u, t)
+        F.box(x - hw, y - hw, zb, x + hw, y + hw, zt, skip=('-z', '+z'))
+
+
 def rail_beam(F, k, t, s_start, s_end, z0, z1, h=RAIL_H, w=0.05):
     def P2(s, tt):
         return (s, tt) if k == 0 else (tt, s)
@@ -2052,7 +2471,11 @@ def lift_landing(geo, base, m, a, no, Ls, T, zl, label, W, first=False, last=Fal
                 _dots(Fl_, arrow, P(sc, 0), ur, no, T + 0.011, T + 0.0125, zb, px=0.006, pitch=0.008)
             break
     geo.faces('%s_ind__%s' % (base, MAT_BLACK), MAT_BLACK, Fb.v, Fb.f)
-    if Fl_.f:
+    # The dot-matrix digits and arrows are baked only on request: the page
+    # never draws a `_led__` node (levels.js LIFT_LED; app.js liftKit draws
+    # them live on the `_ind__` glass), and they were a third of cores.glb's
+    # triangles (11.4k of 32.6k) - sent, decoded and dropped.
+    if Fl_.f and os.environ.get('LP_LED') == '1':
         geo.faces('%s_led__%s' % (base, MAT_LED), MAT_LED, Fl_.v, Fl_.f)
 
 
@@ -2181,6 +2604,8 @@ def build_cores(plan, lay, ctxs, geo, report):
                 e1, e2 = f1[0] + 0.03, f2[1] - 0.03
             rail_beam(Rl, k, e1, near, far, st['z0'], zm)
             rail_beam(Rl, k, e2, far, near, zm, st['z1'])
+            balusters(Rl, k, e1, near, far, st['z0'], zm, st['n'])
+            balusters(Rl, k, e2, far, near, zm, st['z1'], st['n'])
             base = 'in_%s_stair_%s_' % (c, lid)
             geo.faces(base + 'flights__' + MAT_TREAD, MAT_TREAD, T.v, T.f)
             geo.faces(base + 'body__' + MAT_STAIR, MAT_STAIR, B.v, B.f)

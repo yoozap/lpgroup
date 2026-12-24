@@ -246,7 +246,7 @@ def build_podium():
     sign = 1 if LB._area(Op) > 0 else -1
     runs = [r for r in LEV['L00']['facade'] if r['state'] == 'open']
     c = MB(); fas = MB(); g = MB(); ins = MB(); mull = MB()
-    lob_g = MB(); lob_f = MB(); doors = MB(); canopy = MB(); plates = MB()
+    lob_g = MB(); lob_f = MB(); doors = MB(); canopy = MB(); plates = MB(); thresh = MB()
     n_pts = len(Op)
     leaves = {}
     plate_text = []
@@ -287,6 +287,20 @@ def build_podium():
         c0, c1 = d0 - 0.08 - F - 0.45, d1 + 0.08 + F + 0.45
         sbox(canopy, c0, c1, -1.85, 0.02, 2.92, 3.14)              # cantilevered
         sbox(canopy, c0, c1, -1.85, -1.79, 2.86, 2.92)             # its drip edge
+        # A stone threshold under the door, the portal's width and 0.45 m
+        # out onto the pavement, its nose 20 mm up: the leaf used to shut onto
+        # the paving slabs themselves. It stops short of the leaf's plane, so
+        # the stand-in leaf (bottom +0.01) and the hall's own leaf clear it.
+        sbox(thresh, d0 - 0.08 - F, d1 + 0.08 + F, -0.45, dpl - 0.035, 0.0, 0.02)
+        # The door entry panel on the portal's jamb at the hinge end (at C1
+        # and C2 the latch end of the portal dies into the plinth's pier), at
+        # the height a hand reaches it (centre 1.30): a pale steel plate 15 mm
+        # proud of the portal with a dark camera/speaker head and a dark key
+        # field set in it. The way in had no way to ring a flat.
+        ic = d0 - 0.08 - F / 2
+        sbox(plates, ic - 0.06, ic + 0.06, -0.155, -0.14, 1.12, 1.48)
+        sbox(canopy, ic - 0.035, ic + 0.035, -0.162, -0.155, 1.36, 1.44)     # camera + speaker
+        sbox(canopy, ic - 0.04, ic + 0.04, -0.160, -0.155, 1.16, 1.30)      # key field
         lab = ENTRANCE_LABEL.get(eid)
         if lab:
             # the number over the door, on the portal's head panel
@@ -540,26 +554,60 @@ def build_podium():
         lg.to_object('podium_door_%s_leaf_glass' % eid, M('glass_window'), coll)
     canopy.to_object('podium_entrance_canopy', M('metal_dark'), coll)
     plates.to_object('podium_entrance_plates', M('frame_light'), coll)
+    # precast, in the plinth's concrete ('curb' would be a shader of its own)
+    thresh.to_object('podium_entrance_thresholds', M('concrete_podium'), coll)
     for (eid, lab, (px, py), n, zc, size) in plate_text:
         t = text_obj(coll, lab, px, py, n, zc - size * 0.36, size, 'metal_dark', 0.02,
                      name='sign_entrance_%s' % eid, off=0.0)
     # the ramp down to -3.000 inside the passage
-    rp = MB(); rw = MB()
+    rp = MB(); rw = MB(); rs = MB()
     x0, x1 = 76.9, 82.15
     y_top, y_bot = 36.55, 21.95
     zb = -(y_top - y_bot) * 0.1667
+    # the shutter stands 150 mm into its portal; the ramp's floor runs on
+    # level to it
+    REC = 0.15
     rp.add([P(x0, y_top, LOT_Z), P(x1, y_top, LOT_Z), P(x1, y_bot, zb), P(x0, y_bot, zb)],
            [(0, 3, 2, 1)])
-    for xa, xb in ((76.5, x0), (x1, 82.55)):
-        rw.add([P(xa, y_top, 0.0), P(xb, y_top, 0.0), P(xb, y_bot, 0.0), P(xa, y_bot, 0.0)],
-               [(0, 3, 2, 1)])
-        # the ramp's side walls down to its floor
-        rw.add([P(x0 if xa < x0 else x1, y_top, LOT_Z), P(x0 if xa < x0 else x1, y_bot, zb),
-                P(x0 if xa < x0 else x1, y_bot, 0.0), P(x0 if xa < x0 else x1, y_top, 0.0)],
-               [(0, 1, 2, 3)] if xa < x0 else [(3, 2, 1, 0)])
-    pbox(rw, x0, y_bot - 0.3, zb - 0.1, x1, y_bot, 0.0)
+    _quad(rp, [(x0, y_bot, zb), (x1, y_bot, zb), (x1, y_bot - REC, zb), (x0, y_bot - REC, zb)], (0, 0, 1))
+    # The cut is 2.4 m deep at its foot and open to the east pavement
+    # between the pilotis, so it is walled as a ramp is: a concrete upstand
+    # 1.1 m over the pavement along the open side (a guard, and the wheel
+    # stop), a 150 mm kerb against the podium's wall on the other. Both run
+    # from the foot to the top, their inner faces down to the ramp.
+    pbox(rw, x1, y_bot - REC, zb - 0.1, 82.55, y_top, 1.10)
+    pbox(rw, x1 - 0.03, y_bot - REC, 1.10, 82.58, y_top + 0.03, 1.15)        # its coping
+    pbox(rw, 76.5, y_bot - REC, zb - 0.1, x0, y_top, 0.15)
+    # The foot is the portal to the -3.000 car park (P-1, not built): a
+    # 250 mm lintel - the ground floor's slab edge - over a closed roller
+    # shutter in steel guides, its drum behind the lintel (2.18 m clear).
+    # It used to end in a blank 2.4 m wall a car would drive into.
+    zl = -0.25
+    pbox(rw, x0, y_bot - REC - 0.25, zl, x1, y_bot, 0.0)                      # lintel
+    pbox(rw, x0, y_bot - REC - 0.35, zb - 0.1, x1, y_bot - REC - 0.25, zl)    # backing behind the shutter
+    for (ga, gb) in ((x0, x0 + 0.07), (x1 - 0.07, x1)):                       # guides
+        pbox(rs, ga, y_bot - REC - 0.06, zb, gb, y_bot - REC + 0.02, zl)
+    # the curtain: 80 mm slats, each a shallow V, so the light picks out
+    # every joint as it does on a real shutter (two faces a slat)
+    z = zb
+    yf = y_bot - REC - 0.02
+    while z < zl - 1e-6:
+        z1 = min(z + 0.08, zl)
+        zm = 0.5 * (z + z1)
+        _quad(rs, [(x0 + 0.07, yf, z), (x1 - 0.07, yf, z), (x1 - 0.07, yf + 0.012, zm), (x0 + 0.07, yf + 0.012, zm)], (0, 1, -1))
+        _quad(rs, [(x0 + 0.07, yf + 0.012, zm), (x1 - 0.07, yf + 0.012, zm), (x1 - 0.07, yf, z1), (x0 + 0.07, yf, z1)], (0, 1, 1))
+        z = z1
+    # a slot drain across the top of the ramp: the rain off the forecourt
+    # is caught before it runs down to the shutter
+    pbox(rs, x0, y_top + 0.05, LOT_Z - 0.01, x1, y_top + 0.11, LOT_Z + 0.004)
+    pbox(rs, x0, y_top + 0.24, LOT_Z - 0.01, x1, y_top + 0.30, LOT_Z + 0.004)
+    k = x0
+    while k < x1 - 0.02:
+        pbox(rs, k, y_top + 0.11, LOT_Z - 0.01, min(k + 0.03, x1), y_top + 0.24, LOT_Z + 0.004)
+        k += 0.10
     rp.to_object('ramp', M('asphalt'), coll)
     rw.to_object('ramp_walls', M('concrete_podium'), coll)
+    rs.to_object('ramp_shutter', M('metal_dark'), coll)
     return coll
 
 
@@ -1217,6 +1265,325 @@ def _merge_rects(grid, x0, y0, cell):
     return out
 
 
+def _quad(mb, pts, want):
+    """one face from plan-frame points, wound so its normal points along
+    `want` (a plan-frame direction): plan -> Blender flips y, which flips
+    every winding, so the order is settled by the normal, not by hand"""
+    v = [P(*p) for p in pts]
+    a, b, c = Vector(v[0]), Vector(v[1]), Vector(v[2])
+    n = (b - a).cross(c - a)
+    if n.dot(Vector((want[0], -want[1], want[2]))) < 0:
+        v = v[::-1]
+    mb.add(v, [tuple(range(len(v)))])
+
+
+# ------------------------------------------------------------------ kerbs
+# A kerb is a stone of its own, not the cut edge of the paving: 150 mm on
+# top, its arris chamfered 27 mm, its face standing 12 mm proud of the
+# paving's so the paving's edge is behind it, and its top 8 mm over the
+# paving's, which leaves the joint line between them that makes the edge
+# read from across the street. (8 mm and not flush: the paving is quantised
+# to 13 mm steps on the wire - see build_street - and a flush kerb would
+# come and go under it.) (d, z): d outward from the paving's edge; the
+# first point is the joint's foot inside the paving, the last runs down
+# to the road (or the lot) below.
+KERB_PROFILE = ((-0.135, -0.012), (-0.135, 0.008), (-0.015, 0.008), (0.012, -0.019))
+
+
+def _kerb_runs_raster(paved, lower, sx0, sy0, cell):
+    """straight kerb runs round the paved cells of a raster: every edge
+    where a paved cell meets a lower one - `lower(j, i)` gives the level
+    beyond it (None: no kerb, the building's wall) - merged into runs
+    (a, b, n, zlow) in plan metres, n the outward normal"""
+    H, W = paved.shape
+    seg = {}
+    for j in range(H):
+        for i in range(W):
+            if not paved[j, i]:
+                continue
+            for (dj, di, n) in ((-1, 0, (0, -1)), (1, 0, (0, 1)), (0, -1, (-1, 0)), (0, 1, (1, 0))):
+                jj, ii = j + dj, i + di
+                if 0 <= jj < H and 0 <= ii < W and paved[jj, ii]:
+                    continue
+                z = lower(jj, ii)
+                if z is None:
+                    continue
+                if n[0] == 0:
+                    key = (n, z, j + (1 if n[1] > 0 else 0)); k = i
+                else:
+                    key = (n, z, i + (1 if n[0] > 0 else 0)); k = j
+                seg.setdefault(key, []).append(k)
+    runs = []
+    for (n, z, line), ks in seg.items():
+        ks.sort()
+        s = ks[0]; prev = ks[0]
+        for k in ks[1:] + [None]:
+            if k is not None and k == prev + 1:
+                prev = k
+                continue
+            if n[0] == 0:
+                y = sy0 + line * cell
+                runs.append(((sx0 + s * cell, y), (sx0 + (prev + 1) * cell, y), n, z))
+            else:
+                x = sx0 + line * cell
+                runs.append(((x, sy0 + s * cell), (x, sy0 + (prev + 1) * cell), n, z))
+            if k is not None:
+                s = prev = k
+    return runs
+
+
+# ------------------------------------------------------------------ crossings
+# Every zebra used to end at a full 150 mm kerb. Where a crossing meets the
+# pavement the kerb is dropped as it is in any city: over the crossing's
+# width it stands 28 mm over the road, its ends ramp back up over a metre
+# of transition kerbs, and the footway falls to it over 1.25 m (10%).
+DROP_D, DROP_F, DROP_Z, DROP_K = 1.25, 1.0, -0.13, 0.25
+
+
+def crossing_zones():
+    """the dropped kerbs, one per end of every zebra (build_street draws the
+    zebras 1.0..5.5 m out of every junction): (axis, line, n, c0, c1) -
+    the paving's edge is x = line (axis 'x') or y = line ('y'), n its
+    outward normal, c0..c1 the crossing's span along it"""
+    out = []
+    for rx in ROADS_X:
+        for ry in ROADS_Y:
+            for (c0, c1) in ((ry[0] - 5.5, ry[0] - 1.0), (ry[1] + 1.0, ry[1] + 5.5)):
+                out.append(('x', rx[0], (1, 0), c0, c1))
+                out.append(('x', rx[1], (-1, 0), c0, c1))
+            for (c0, c1) in ((rx[0] - 5.5, rx[0] - 1.0), (rx[1] + 1.0, rx[1] + 5.5)):
+                out.append(('y', ry[0], (0, 1), c0, c1))
+                out.append(('y', ry[1], (0, -1), c0, c1))
+    return out
+
+
+def drop_at(x, y, zones):
+    """how far the paving (or a kerb's top, on the edge) is let down at
+    (x, y): 0 away from a crossing, DROP_Z at its kerb"""
+    best = 0.0
+    for (ax, line, n, c0, c1) in zones:
+        if ax == 'x':
+            d = (line - x) * n[0]; s_ = y
+        else:
+            d = (line - y) * n[1]; s_ = x
+        if d < -0.2 or d > DROP_D or s_ < c0 - DROP_F or s_ > c1 + DROP_F:
+            continue
+        # level under the kerb itself (its 150 mm, on the site's 0.25 m
+        # raster), then up to the footway's level at DROP_D
+        a = 1.0 - max(0.0, d - DROP_K) / (DROP_D - DROP_K)
+        b = min(1.0, (s_ - (c0 - DROP_F)) / DROP_F, ((c1 + DROP_F) - s_) / DROP_F)
+        best = max(best, a * b)
+    return DROP_Z * best
+
+
+def zone_breaks(zones, ax, line, n):
+    """the stations along one paving edge where its drop changes slope"""
+    out = []
+    for (zx, zl, zn, c0, c1) in zones:
+        if zx == ax and abs(zl - line) < 1e-6 and zn == n:
+            out += [c0 - DROP_F, c0, c1, c1 + DROP_F]
+    return out
+
+
+def paved_cell(mb, x0, y0, x1, y1, zones, kerbed):
+    """a city block's paving, kerb to kerb, its top let down where the
+    crossings land. `kerbed`: which of its sides ('-y', '+y', '-x', '+x')
+    face a street (the zones there apply)."""
+    zs = []
+    for (side, ax, line, n) in (('-y', 'y', y0, (0, -1)), ('+y', 'y', y1, (0, 1)),
+                                ('-x', 'x', x0, (-1, 0)), ('+x', 'x', x1, (1, 0))):
+        if side in kerbed:
+            zs += [z_ for z_ in zones if z_[0] == ax and abs(z_[1] - line) < 1e-6 and z_[2] == n
+                   and z_[4] + DROP_F > (x0 if ax == 'y' else y0) and z_[3] - DROP_F < (x1 if ax == 'y' else y1)]
+    xs = {x0, x1}; ys = {y0, y1}
+    for (ax, line, n, c0, c1) in zs:
+        brk = [c0 - DROP_F, c0, c1, c1 + DROP_F]
+        if ax == 'y':
+            xs.update(v for v in brk if x0 < v < x1)
+            ys.update((line - n[1] * DROP_D, line - n[1] * DROP_K))
+        else:
+            ys.update(v for v in brk if y0 < v < y1)
+            xs.update((line - n[0] * DROP_D, line - n[0] * DROP_K))
+    xs = sorted(v for v in xs if x0 <= v <= x1); ys = sorted(v for v in ys if y0 <= v <= y1)
+    Z = lambda x, y: drop_at(x, y, zs)
+    for j in range(len(ys) - 1):
+        for i in range(len(xs) - 1):
+            a, b, c, d = xs[i], ys[j], xs[i + 1], ys[j + 1]
+            _quad(mb, [(a, b, Z(a, b)), (c, b, Z(c, b)), (c, d, Z(c, d)), (a, d, Z(a, d))], (0, 0, 1))
+    # the four sides follow the top down to the slab's foot
+    for (pts, want) in (([(x, y0) for x in xs], (0, -1, 0)), ([(x, y1) for x in xs], (0, 1, 0)),
+                        ([(x0, y) for y in ys], (-1, 0, 0)), ([(x1, y) for y in ys], (1, 0, 0))):
+        for (p, q) in zip(pts, pts[1:]):
+            _quad(mb, [(p[0], p[1], -0.5), (q[0], q[1], -0.5), (q[0], q[1], Z(*q)), (p[0], p[1], Z(*p))], want)
+
+
+def _kerb_build(mb, runs, zones=()):
+    """loft KERB_PROFILE along straight runs. Where two runs at right angles
+    share an end the kerb is mitred round the corner (both offsets meet at
+    end + d * (n1 + n2), convex or concave alike); a free end - the kerb
+    stops at a driveway or a wall - is capped square. Over a crossing the
+    kerb drops with the paving (`zones`, see drop_at): the run is cut at
+    the drop's stations and every ring lifted by the drop at its station."""
+    def key(p):
+        return (round(p[0], 3), round(p[1], 3))
+    at = {}
+    for ri, (a, b, n, z) in enumerate(runs):
+        at.setdefault(key(a), []).append(ri)
+        at.setdefault(key(b), []).append(ri)
+    for ri, (a, b, n, z) in enumerate(runs):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if L < 1e-6:
+            continue
+        t = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        ends = []
+        for e in (a, b):
+            mate = None
+            for rj in at.get(key(e), ()):
+                if rj == ri:
+                    continue
+                nn = runs[rj][2]
+                # a kerb turning the corner from the road into a driveway
+                # mitres too: only its face runs down to its own level
+                if abs(nn[0] * n[0] + nn[1] * n[1]) < 1e-6:
+                    mate = nn
+            ends.append((e, mate))
+        prof = list(KERB_PROFILE) + [(KERB_PROFILE[-1][0], z - 0.005), (KERB_PROFILE[0][0], z - 0.005)]
+        # stations along the run: its ends and the drops' slope changes
+        if n[0] == 0:
+            ax, line, sa, sb = 'y', a[1], a[0], b[0]
+        else:
+            ax, line, sa, sb = 'x', a[0], a[1], b[1]
+        lo, hi = min(sa, sb), max(sa, sb)
+        st = sorted(set([0.0, L] + [abs(v - sa) for v in zone_breaks(zones, ax, line, n) if lo < v < hi]))
+        rings = []
+        for q, sv in enumerate(st):
+            e = (a[0] + t[0] * sv, a[1] + t[1] * sv)
+            m = (0.0, 0.0)
+            if q == 0 and ends[0][1]:
+                m = ends[0][1]
+            if q == len(st) - 1 and ends[1][1]:
+                m = ends[1][1]
+            dz = drop_at(e[0], e[1], zones) if zones else 0.0
+            rings.append([(e[0] + d * (n[0] + m[0]), e[1] + d * (n[1] + m[1]),
+                           zz + (dz if k < len(KERB_PROFILE) else 0.0))
+                          for k, (d, zz) in enumerate(prof)])
+        wants = ((-n[0], -n[1], 0), (0, 0, 1), (n[0], n[1], 1), (n[0], n[1], 0))
+        for (r0, r1) in zip(rings, rings[1:]):
+            for k in range(4):
+                _quad(mb, [r0[k], r1[k], r1[k + 1], r0[k + 1]], wants[k])
+        for (ring, (e, mate), sgn) in ((rings[0], ends[0], -1), (rings[-1], ends[1], 1)):
+            if mate is None:
+                _quad(mb, ring, (t[0] * sgn, t[1] * sgn, 0))
+
+
+# ------------------------------------------------------------------ verges
+def _tufts(mb, r, x0, y0, x1, y1, hgt=0.55, pitch=0.40):
+    """ground cover of pointed leaves (lib_hood's tuft, its base on soil at
+    +0.10) over a rectangle, built straight into one mesh: a strip has no
+    repeat worth instancing"""
+    import lib_hood
+    y = y0 + pitch * 0.5
+    while y < y1:
+        x = x0 + pitch * 0.5
+        while x < x1:
+            lib_hood._tuft(mb, r, x + r.uniform(-.12, .12), y + r.uniform(-.12, .12),
+                           pitch * r.uniform(0.8, 1.2), hgt * r.uniform(0.6, 1.0))
+            x += pitch
+        y += pitch
+
+
+def _bed_strip(soil, edge, tuft, r, x0, y0, x1, y1, hgt=0.55):
+    """a planted strip on the paving: soil to +0.10 inside a 30 mm steel
+    edge that stands 60 mm over it, grasses on the soil"""
+    pbox(soil, x0, y0, 0.0, x1, y1, 0.10)
+    t = 0.03
+    for (a, b, c, d) in ((x0 - t, y0 - t, x1 + t, y0), (x0 - t, y1, x1 + t, y1 + t),
+                         (x0 - t, y0, x0, y1), (x1, y0, x1 + t, y1)):
+        pbox(edge, a, b, 0.0, c, d, 0.16)
+    _tufts(tuft, r, x0, y0, x1, y1, hgt=hgt)
+
+
+def _lawn_panel(lawn, edge, x0, y0, x1, y1):
+    """turf laid 20 mm proud of the paving inside a 30 mm steel edge 35 mm
+    high - the edge is what stops a lawn reading as a green decal"""
+    pbox(lawn, x0, y0, 0.0, x1, y1, 0.02)
+    t = 0.03
+    for (a, b, c, d) in ((x0 - t, y0 - t, x1 + t, y0), (x0 - t, y1, x1 + t, y1 + t),
+                         (x0 - t, y0, x0, y1), (x1, y0, x1 + t, y1)):
+        pbox(edge, a, b, 0.0, c, d, 0.035)
+
+
+def _spans(a, b, cuts):
+    """[a, b] with the gaps cuts = [(centre, width)] taken out"""
+    out, s = [], a
+    for (c, w) in sorted(cuts):
+        g0, g1 = c - w / 2, c + w / 2
+        if g1 <= s or g0 >= b:
+            continue
+        if g0 - s > 0.5:
+            out.append((s, g0))
+        s = max(s, g1)
+    if b - s > 0.5:
+        out.append((s, b))
+    return out
+
+
+# The public pavement round the site's north and west sides is 12-15 m wide
+# (the site line stops at the car parks; the kerb is where the streets
+# are), and it was laid as one bare plane of flags - what every north-
+# and west-facing flat looked down on. It is laid out now as a city lays
+# out a pavement that wide: a planted strip screening the car park, a
+# 3 m footway along it, a lawn verge with beds and benches, and the trees'
+# zone along the kerb (lib_hood's avenue trees stand there, in pits).
+# Paths cross the verge opposite every door and crossing.
+VERGE_N = {'strip': (-12.75, -11.75), 'lawn': (-22.0, -15.75), 'x': (-19.0, 82.5),
+           'lawn_x': (-18.0, 80.5),
+           'paths': [(0.0, 2.4), (21.92, 3.0), (34.57, 2.4), (48.40, 2.4), (60.63, 3.0), (72.0, 2.4)]}
+VERGE_W = {'strip': (-21.2, -20.2), 'lawn': (-28.2, -24.2), 'y': (-10.5, 46.5),
+           'lawn_y': (-9.0, 45.0),
+           'paths': [(8.25, 2.4), (27.0, 2.4)]}
+
+
+def build_verges(coll):
+    r = random.Random(20261223)
+    lawn = MB(); edge = MB(); soil = MB(); tuft = MB(); wood = MB(); legs = MB()
+    import lib_hood
+    # ---- north
+    V = VERGE_N
+    for (a, b) in _spans(V['x'][0], V['x'][1], V['paths']):
+        _bed_strip(soil, edge, tuft, r, a, V['strip'][0], b, V['strip'][1], hgt=0.62)
+    ly0, ly1 = V['lawn']
+    for (a, b) in _spans(V['lawn_x'][0], V['lawn_x'][1], V['paths']):
+        _lawn_panel(lawn, edge, a, ly0, b, ly1)
+        if b - a > 9.0:
+            # a bed of grasses in the middle of the panel, a metre clear of
+            # its edges; benches on the footway, backs to the lawn
+            m = 0.5 * (a + b); hl = min(4.0, (b - a) / 2 - 3.0)
+            _bed_strip(soil, edge, tuft, r, m - hl, -19.6, m + hl, -18.1)
+        for xb in (a + 2.2, b - 2.2):
+            if b - a > 7.0:
+                lib_hood.bench(wood, legs, xb, ly1 + 0.55, along_x=True, L=1.8)
+    # ---- west
+    V = VERGE_W
+    for (a, b) in _spans(V['y'][0], V['y'][1], V['paths']):
+        _bed_strip(soil, edge, tuft, r, V['strip'][0], a, V['strip'][1], b, hgt=0.62)
+    lx0, lx1 = V['lawn']
+    for (a, b) in _spans(V['lawn_y'][0], V['lawn_y'][1], V['paths']):
+        _lawn_panel(lawn, edge, lx0, a, lx1, b)
+        if b - a > 9.0:
+            m = 0.5 * (a + b); hl = min(4.0, (b - a) / 2 - 3.0)
+            _bed_strip(soil, edge, tuft, r, -26.95, m - hl, -25.45, m + hl)
+        for yb in (a + 2.2, b - 2.2):
+            if b - a > 7.0:
+                lib_hood.bench(wood, legs, lx1 + 0.55, yb, along_x=False, L=1.8)
+    lawn.to_object('verge_lawn', M('grass'), coll)
+    edge.to_object('verge_edging', M('metal_dark'), coll)
+    soil.to_object('verge_soil', M('soil'), coll)
+    tuft.to_object('verge_planting', M('foliage_b'), coll, shade_smooth_all=True)
+    wood.to_object('verge_benches', M('int_wood_oak'), coll)
+    legs.to_object('verge_bench_legs', M('pole_metal'), coll)
+
+
 def build_street():
     """Four streets round the block (the renders have zebras at all four
     corners; the south one is the shopfront street), the forecourt inside the
@@ -1224,7 +1591,8 @@ def build_street():
     on the south and north, square bays on the west), the ramp's driveway."""
     import numpy as np
     coll = collection('street')
-    road = MB(); walk = MB(); lot = MB(); paint = MB()
+    road = MB(); walk = MB(); lot = MB(); paint = MB(); kerb = MB()
+    zones = crossing_zones()
     for i in range(len(XB) - 1):
         for j in range(len(YB) - 1):
             x0, x1 = XB[i], XB[i + 1]; y0, y1 = YB[j], YB[j + 1]
@@ -1235,8 +1603,26 @@ def build_street():
                 continue                                  # the site: below
             else:
                 # every other cell is paved kerb to kerb; lib_hood lays the
-                # park, the courtyards and the lawns over it
-                pbox(walk, x0, y0, -0.5, x1, y1, 0.0)
+                # park, the courtyards and the lawns over it. A mesh a
+                # cell: Draco quantises a mesh's positions over its own
+                # extent (14 bits), and over the whole 760 m city one step
+                # is 46 mm - the paving's top came out 10 mm high and no
+                # kerb could be laid against it. A cell is 210 m at most:
+                # 13 mm steps. The page welds them back into one draw.
+                # ...and kerbed on every side a street runs along (not
+                # along the world's edge, where none does), the kerbs and
+                # the paving let down where the zebras land
+                sides = [(a, b, n, sd) for (a, b, n, sd, edge) in (
+                    ((x0, y0), (x1, y0), (0, -1), '-y', y0 == YB[0]),
+                    ((x0, y1), (x1, y1), (0, 1), '+y', y1 == YB[-1]),
+                    ((x0, y0), (x0, y1), (-1, 0), '-x', x0 == XB[0]),
+                    ((x1, y0), (x1, y1), (1, 0), '+x', x1 == XB[-1])) if not edge]
+                cw = MB()
+                paved_cell(cw, x0, y0, x1, y1, zones, [sd for (_, _, _, sd) in sides])
+                cw.to_object('pavement_c%d%d' % (i, j), M('sidewalk'), coll)
+                ck = MB()
+                _kerb_build(ck, [(a, b, n, ROAD_Z) for (a, b, n, _) in sides], zones)
+                ck.to_object('kerb_c%d%d' % (i, j), M('concrete_podium'), coll)
     # the site block: 0.25 m raster of surface kinds, merged into boxes
     sx0, sx1, sy0, sy1 = ROAD_W[1], ROAD_E[0], ROAD_N[1], ROAD_S[0]
     cell = 0.25
@@ -1268,9 +1654,44 @@ def build_street():
     kind[rect(83.0, -11.5, 88.0, -6.0)] = 2               # its exit to the east street
     kind[poly_mask(_podium_outline())] = 0
     kind[rect(76.5, 21.9, 82.6, 36.6)] = 0                # the ramp passage
+    # the site's own dropped kerbs: the zebras landing on its four edges,
+    # but not one whose ramp would run into a driveway's mouth (there the
+    # driveway is the way across, already at the road's level)
+    site_zones = []
+    for zn in zones:
+        ax, line, n, c0, c1 = zn
+        if ax == 'y' and (line, n) in ((sy0, (0, -1)), (sy1, (0, 1))):
+            a_, b_ = sx0, sx1
+            foot = (X >= c0 - DROP_F) & (X <= c1 + DROP_F) & (np.abs(Y - line) <= DROP_D)
+        elif ax == 'x' and (line, n) in ((sx0, (-1, 0)), (sx1, (1, 0))):
+            a_, b_ = sy0, sy1
+            foot = (Y >= c0 - DROP_F) & (Y <= c1 + DROP_F) & (np.abs(X - line) <= DROP_D)
+        else:
+            continue
+        if c1 + DROP_F < a_ or c0 - DROP_F > b_ or ((kind[foot] == 0) | (kind[foot] == 2)).any():
+            continue
+        site_zones.append(zn)
+        kind[foot] = 3
+    # those cells are paved one by one, each corner let down to the drop
+    for (jj, ii) in zip(*np.nonzero(kind == 3)):
+        a, b = sx0 + ii * cell, sy0 + jj * cell
+        c, d = a + cell, b + cell
+        Z = lambda x, y: drop_at(x, y, site_zones)
+        _quad(walk, [(a, b, Z(a, b)), (c, b, Z(c, b)), (c, d, Z(c, d)), (a, d, Z(a, d))], (0, 0, 1))
     for k, mat_, top in ((1, walk, 0.0), (2, lot, LOT_Z)):
         for (x0, y0, x1, y1) in _merge_rects(kind == k, sx0, sy0, cell):
             pbox(mat_, x0, y0, -0.5, x1, y1, top)
+    # the site's kerbs: to the streets round it and down into its car parks
+    # and driveways; none against the building
+
+    def lower(jj, ii):
+        H_, W_ = kind.shape
+        if not (0 <= jj < H_ and 0 <= ii < W_):
+            return ROAD_Z
+        return LOT_Z if kind[jj, ii] == 2 else None
+    _kerb_build(kerb, _kerb_runs_raster((kind == 1) | (kind == 3), lower, sx0, sy0, cell), site_zones)
+    kerb.to_object('kerb', M('concrete_podium'), coll)
+    build_verges(coll)
     # lane markings: a dashed centre line, broken at every junction
     for (bands, cross, span, horiz) in ((ROADS_Y, ROADS_X, (XB[0], XB[-1]), True),
                                         (ROADS_X, ROADS_Y, (YB[0], YB[-1]), False)):
@@ -1315,15 +1736,51 @@ def build_street():
     paint.to_object('road_markings', M('road_paint'), coll)
     # street lighting columns along the shopfront pavement and the far side
     pole = MB()
+    del STREET_LAMPS[:]
     for x in range(-24, 86, 18):
         # one row, on the shop side: a far row stood between the page's rail
         # and the building, and its metal arms caught the sun into bloom
         for (y, dirn) in ((ROAD_S[0] - 0.8, 1),):
-            pole.cyl(P(x, y, 0.0), P(x, y, 8.6), 0.10, 0.07, seg=8)
-            pole.cyl(P(x, y, 8.6), P(x, y + dirn * 2.8, 8.9), 0.07, 0.06, seg=8)
-            pbox(pole, x - 0.22, y + dirn * 2.6 - 0.4, 8.72, x + 0.22, y + dirn * 2.6 + 0.4, 8.90)
+            lamp_column(pole, x, y, 0, dirn, H=8.6, arm=2.8, r0=0.10, r1=0.07)
+            STREET_LAMPS.append((x, y))
+    # The north pavement - the entrances' side, 12-15 m of verge and
+    # footway every north flat looks down on - had no lighting at all: the
+    # neighbourhood's columns stop short of the site, and this row was
+    # only ever on the shop side. Three columns in its tree zone, 0.8 m
+    # off the kerb, each in the middle of a lawn panel so none stands at
+    # the head of a path (VERGE_N); it is behind the building from the
+    # page's rail, so no arm of it catches the sun in the opening sweep.
+    for x in (11.0, 41.5, 66.3):
+        lamp_column(pole, x, ROAD_N[1] + 0.8, 0, -1, H=8.6, arm=2.8, r0=0.10, r1=0.07)
+        STREET_LAMPS.append((x, ROAD_N[1] + 0.8))
     pole.to_object('street_lights', M('pole_metal'), coll)
     return coll
+
+
+# where build_street stood its lighting columns (plan x, y): the avenue
+# trees planted after it keep their crowns off them (lib_hood)
+STREET_LAMPS = []
+
+
+def lamp_column(mb, x, y, dx, dy, H=8.6, arm=2.8, r0=0.10, r1=0.07, seg=8):
+    """A street lighting column as one is made: it does not go into the
+    paving as a bare tube but stands on a base section (the door to its
+    cabling, 0.85 m, a size fatter) with a cast collar tapering into the
+    shaft; the arm leaves the shaft below its capped top and rises to a
+    flat LED lantern, 0.8 m long, whose lens is set in under its housing.
+    (dx, dy) the way the arm reaches, plan frame; H the shaft's top."""
+    rb = r0 + 0.06
+    mb.cyl(P(x, y, 0.0), P(x, y, 0.85), rb, rb - 0.01, seg=seg, caps=False)
+    mb.cyl(P(x, y, 0.85), P(x, y, 0.97), rb - 0.01, r0, seg=seg, caps=False)
+    mb.cyl(P(x, y, 0.97), P(x, y, H), r0, r1, seg=seg, caps=True)
+    ex, ey, ez = x + dx * arm, y + dy * arm, H + 0.22
+    mb.cyl(P(x, y, H - 0.16), P(ex, ey, ez), r1 * 0.72, r1 * 0.62, seg=seg, caps=True)
+    # the lantern: housing over the arm's end, lens 25 mm in and under it
+    c = arm - 0.22                    # its centre along the arm
+    hx, hy = x + dx * c, y + dy * c
+    lx, ly = (0.40 if dx else 0.16), (0.40 if dy else 0.16)
+    pbox(mb, hx - lx, hy - ly, ez - 0.07, hx + lx, hy + ly, ez + 0.05)
+    pbox(mb, hx - lx + 0.03, hy - ly + 0.03, ez - 0.095, hx + lx - 0.03, hy + ly - 0.03, ez - 0.07)
 
 
 # ------------------------------------------------------------------ planting
@@ -1675,6 +2132,81 @@ def make_tree_kit(coll, seed=1, levels=4, n_leaf=13000, lmin=0.072, lmax=0.117,
 
 
 
+# ------------------------------------------------------------------ tree pits
+# A street tree does not grow out of the flags. It stands in a pit of soil
+# the paving stops short of, and the pit is covered by a cast-iron grille
+# level with the walk: a frame, a ring round the trunk with a hand's
+# clearance, and concentric bars between with slots the rain goes through.
+# The grille is laid on the paving (25 mm, the frame's lip) rather than let
+# into it: the paving is one quantised slab on the wire, and a pit cut into
+# it would cost the page every pavement's raster again.
+def trunk_radius(kit):
+    """the base radius of a tree kit's trunk, read off its mesh"""
+    for o in kit:
+        if 'trunk' in o.name:
+            rr = [math.hypot(v.co.x, v.co.y) for v in o.data.vertices if v.co.z < 0.02]
+            if rr:
+                return max(rr)
+    return 0.3
+
+
+def _sq_ring(mb, x, y, ao, ai, z0, z1):
+    """a square ring centred (x, y), outer half-size ao, inner ai; top and
+    both vertical faces, no underside (it lies on the paving)"""
+    for (a, b, c, d, sk) in ((x - ao, y - ao, x + ao, y - ai, ()), (x - ao, y + ai, x + ao, y + ao, ()),
+                             (x - ao, y - ai, x - ai, y + ai, ('-y', '+y')),
+                             (x + ai, y - ai, x + ao, y + ai, ('-y', '+y'))):
+        mb.box((a, -b, z0), (c, -d, z1), skip=('-z',) + sk)
+
+
+def tree_pit(soil, grille, x, y, R):
+    """the pit and grille round a trunk of base radius R (plan frame)"""
+    hh = R + 0.10                     # the trunk's ring: a hand's clearance
+    h = max(0.62, hh + 0.38)          # the grille's half size
+    _quad(soil, [(x - h, y - h, 0.012), (x + h, y - h, 0.012),
+                 (x + h, y + h, 0.012), (x - h, y + h, 0.012)], (0, 0, 1))
+    _sq_ring(grille, x, y, h, h - 0.05, 0.0, 0.025)               # frame
+    _sq_ring(grille, x, y, hh + 0.045, hh, 0.0, 0.025)           # trunk ring
+    a, b = hh + 0.045, h - 0.05
+    n = max(1, int(round((b - a) / 0.075)) - 1)
+    for k in range(1, n + 1):                                     # bars
+        c = a + (b - a) * k / (n + 1)
+        _sq_ring(grille, x, y, c + 0.016, c - 0.016, 0.0, 0.022)
+    for (sx, sy) in ((1, 0), (-1, 0), (0, 1), (0, -1)):           # ties
+        if sx:
+            x0_, x1_ = sorted((x + sx * a, x + sx * b))
+            grille.box((x0_, -(y - 0.02), 0.0), (x1_, -(y + 0.02), 0.022), skip=('-z', '-x', '+x'))
+        else:
+            y0_, y1_ = sorted((y + sy * a, y + sy * b))
+            grille.box((x - 0.02, -y0_, 0.0), (x + 0.02, -y1_, 0.022), skip=('-z', '-y', '+y'))
+
+
+def build_pits(pits, coll, prefix, chunk=60.0):
+    """pits = [(x, y, R)], one mesh pair per `chunk` metres of city so each
+    stays small enough for Draco to keep its millimetres (see build_street);
+    the page welds them back into one draw a material"""
+    groups = {}
+    for (x, y, R) in pits:
+        groups.setdefault((int(math.floor(x / chunk)), int(math.floor(y / chunk))), []).append((x, y, R))
+    for (gi, gj), ps in sorted(groups.items()):
+        soil = MB(); grille = MB()
+        for (x, y, R) in ps:
+            tree_pit(soil, grille, x, y, R)
+        tag = '%s_%d_%d' % (prefix, gi + 50, gj + 50)
+        soil.to_object(tag + '_soil', M('soil'), coll)
+        grille.to_object(tag + '_grille', M('pole_metal'), coll)
+
+
+def on_carriageway(x, y, m=0.9):
+    """is (x, y) on a street or a driveway - somewhere no tree may stand"""
+    if any(b_[0] - m < x < b_[1] + m for b_ in ROADS_X) or any(b_[0] - m < y < b_[1] + m for b_ in ROADS_Y):
+        return True
+    for (x0, y0, x1, y1) in ((83.0, -11.5, 88.0, -6.0), (76.5, 36.55, 82.55, 53.0), (-20.0, 47.5, -13.0, 53.0)):
+        if x0 - m < x < x1 + m and y0 - m < y < y1 + m:
+            return True
+    return False
+
+
 def _hero_frame():
     """forward / right unit vectors of the opening shot, in the plan frame"""
     fx, fy = HERO_AT[0] - HERO_EYE[0], HERO_AT[1] - HERO_EYE[1]
@@ -1715,10 +2247,27 @@ def build_planting():
         for src in terr[j % 2]:
             link_dup(src, src.name + '_t', loc=P(tx, ty, tz),
                      rot_z=rt_.uniform(0, 6.28), scale=(sc, sc, sc), coll=placed)
+    pits = []
+    rad = {}
+
     def put(x, y, s, i, z=0.0, src=None):
-        for o in (src or kit[i % 3]):
+        src = src or kit[i % 3]
+        # Four of these stood on a carriageway: the east avenue's first tree
+        # in the north street, its third in the car park's exit, the far
+        # pavement's outer pair in the west and east streets. They are left
+        # out, with the same draws taken, so every other tree stands, turns
+        # and scales exactly as before.
+        if on_carriageway(x, y):
+            for o in src:
+                r.uniform(0, 6.28)
+            return
+        for o in src:
             link_dup(o, o.name + '_i', loc=P(x, y, z), rot_z=r.uniform(0, 6.28),
                      scale=(s, s, s), coll=placed)
+        k = src[0].name
+        if k not in rad:
+            rad[k] = trunk_radius(src)
+        pits.append((x, y, rad[k] * s))
     # small trees in pits along the shopfront pavement, about one per bay (006)
     i = 0
     x = -2.0
@@ -1747,6 +2296,7 @@ def build_planting():
         for p in o:
             p.hide_render = True
             p.hide_viewport = True
+    build_pits(pits, coll, 'street_pits')
     if not os.environ.get('LP_NOHOOD'): lib_hood.build_hood_trees(far, kit)
     # (The foreground branch that framed the photo-fit's opening shot -
     # fg_branch, carried with HERO_EYE - is gone: from every other view it

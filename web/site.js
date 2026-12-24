@@ -90,12 +90,15 @@ addEventListener( 'lp:failed', () => {
 	sceneDead = true; sceneAsk = null;
 	document.documentElement.classList.remove( 'scene-wait' );
 }, { once: true } );
+/* (`__no3dShown`: index.html's loader found, before this module ran, that
+ * this browser cannot run the scene at all - its `lp:failed` came first. And
+ * waking the scene can be what finds that out, so it is asked again after.) */
 const sceneLater = ( ask ) => {
-	if ( sceneUp || sceneDead ) return false;
+	if ( sceneUp || sceneDead || window.__no3dShown ) return false;
 	sceneAsk = ask;
 	document.documentElement.classList.add( 'scene-wait' );
 	if ( typeof window.__sceneGo === 'function' ) window.__sceneGo();
-	return true;
+	return ! sceneDead;
 };
 const SCENE = {
 	floorOf( d ) {
@@ -1284,6 +1287,19 @@ function bookFlat( f ) {
 	if ( ! RESERVE ) {
 		RESERVE = el( 'dialog' );
 		RESERVE.id = 'reserve';
+		/* ...where there is one. <dialog> is Safari 15.4: on iOS 15.0-15.3 the
+		 * element is an unknown one with no `showModal`, and "Reserve" threw
+		 * and opened nothing. There it is opened and closed by hand, laid over
+		 * the page by site.css (`#reserve.nodlg`), and Escape closes it. */
+		if ( typeof RESERVE.showModal !== 'function' ) {
+			const d = RESERVE;
+			d.classList.add( 'nodlg' );
+			d.open = false;
+			d.showModal = () => { d.open = true; d.setAttribute( 'open', '' ); };
+			d.close = () => { d.open = false; d.removeAttribute( 'open' ); };
+			// (and the key goes no further, as a real dialog's Escape does not)
+			addEventListener( 'keydown', ( e ) => { if ( d.open && e.key === 'Escape' ) { d.close(); e.stopImmediatePropagation(); } }, true );
+		}
 		addEventListener( 'keydown', ( e ) => { if ( RESERVE.open ) e.stopImmediatePropagation(); }, true );
 		RESERVE.addEventListener( 'click', ( e ) => {
 			if ( e.target === RESERVE || e.target.closest( '.x' ) ) RESERVE.close();

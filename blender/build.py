@@ -340,7 +340,7 @@ for ob in list(bpy.data.objects):
         pass
     elif base.startswith(BEVEL_PREFIX):
         pass
-    elif base not in BEVEL_NAMES:
+    elif base not in BEVEL_NAMES and not base.startswith('pavement_c'):
         continue
     m = ob.modifiers.new('bevel', 'BEVEL')
     m.width = 0.012

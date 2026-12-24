@@ -386,18 +386,49 @@ def build_cell(coll, name, x0, y0, x1, y1, r, owner='ns', patterns=None, lawn=No
             _place(bar_kit(kind, nb, lod, r.randrange(2)), '%s_%d' % (name, k), face, a + s, L, c, coll)
             k += 1
     if lawn is not None and x1 - x0 > 2 * DEP + 8 and y1 - y0 > 2 * DEP + 8:
-        pbox(lawn, x0 + DEP + 3, y0 + DEP + 3, 0.0, x1 - DEP - 3, y1 - DEP - 3, 0.03)
+        lawn.append((x0 + DEP + 3, y0 + DEP + 3, x1 - DEP - 3, y1 - DEP - 3))
+
+
+COURT_BEDS = False
+
+
+def court(coll, name, r, x0, y0, x1, y1):
+    """A block's courtyard garden, the thing the flats look down into: the
+    lawn it was is cut into four by two 3 m paths crossing at its middle,
+    each panel edged in steel, and two beds of grasses either side of the
+    crossing. Its own meshes, so Draco keeps its centimetres (a mesh is
+    quantised over its own extent; the city's lawn spanned 640 m)."""
+    lawn, edge, soil = MB(), MB(), MB()
+    cx, cy, hw = 0.5 * (x0 + x1), 0.5 * (y0 + y1), 1.5
+    t = 0.04
+    for (a, b, c, d) in ((x0, y0, cx - hw, cy - hw), (cx + hw, y0, x1, cy - hw),
+                         (x0, cy + hw, cx - hw, y1), (cx + hw, cy + hw, x1, y1)):
+        if c - a < 2 or d - b < 2:
+            continue
+        pbox(lawn, a, b, 0.0, c, d, 0.03)
+        for (p, q, u, v) in ((a - t, b - t, c + t, b), (a - t, d, c + t, d + t),
+                             (a - t, b, a, d), (c, b, c + t, d)):
+            pbox(edge, p, q, 0.0, u, v, 0.05)
+    # the beds, on the lawn by the crossing, diagonally opposite
+    # (off since 2026-12-24: each bed's tufts fell into a foliage tile of
+    # their own on the page - 31 more draws city-wide for 300-600 triangles
+    # of grass apiece, in a court seen only from above)
+    L = min(7.0, (x1 - x0) / 2 - hw - 3.0)
+    if COURT_BEDS and L > 2.0:
+        for q, (a, b) in enumerate(((cx - hw - 1.0 - L, cy - hw - 2.6), (cx + hw + 1.0, cy + hw + 1.2))):
+            # named for the court, so a phone's file drops it with its block
+            bed(soil, edge, coll, r, a, b, a + L, b + 1.4, hgt=0.5, name='%s_bed%d' % (name, q))
+    lawn.to_object(name + '_lawn', M('grass'), coll)
+    edge.to_object(name + '_edging', M('hood_shopglass'), coll)
+    soil.to_object(name + '_soil', M('soil'), coll)
 
 
 # ------------------------------------------------------------------ street furniture
 def lamp(mb, x, y, dx, dy, H=9.2, arm=2.6):
-    """the renders' column: a slim dark mast, a long level arm, a flat head"""
-    mb.cyl(P(x, y, 0.0), P(x, y, H), 0.09, 0.06, seg=6, caps=False)
-    pbox(mb, x - 0.035 + min(0, dx * arm), y - 0.035 + min(0, dy * arm), H - 0.10,
-         x + 0.035 + max(0, dx * arm), y + 0.035 + max(0, dy * arm), H - 0.02)
-    hx, hy = x + dx * arm, y + dy * arm
-    pbox(mb, hx - (0.45 if dx else 0.14), hy - (0.45 if dy else 0.14), H - 0.13,
-         hx + (0.45 if dx else 0.14), hy + (0.45 if dy else 0.14), H - 0.02)
+    """the renders' column: a slim dark mast, a long arm, a flat head - now
+    standing on a base section like the street's own (lib_city.lamp_column)
+    instead of going into the paving as a bare tube"""
+    LC.lamp_column(mb, x, y, dx, dy, H=H - 0.25, arm=arm, r0=0.09, r1=0.06, seg=6)
 
 
 def fence(posts, slats, pts, H=0.62):
@@ -435,9 +466,12 @@ def _tuft(mb, r, x, y, rad, hgt, n=6):
 
 
 _BEDS = {}
+# where build_hood stood its lamp columns (plan x, y): build_hood_trees
+# keeps the avenue trees' crowns off them
+LAMPS = []
 
 
-def bed(soil, edge, green, r, x0, y0, x1, y1, hgt=0.55, pitch=0.40):
+def bed(soil, edge, green, r, x0, y0, x1, y1, hgt=0.55, pitch=0.40, name=None):
     """a planted bed: steel edging, soil, ground cover. The planting is a
     kit per bed size (two variants), placed as linked duplicates; `green`
     is the collection they go to."""
@@ -464,7 +498,7 @@ def bed(soil, edge, green, r, x0, y0, x1, y1, hgt=0.55, pitch=0.40):
         ob.hide_render = True; ob.hide_viewport = True
         _BEDS[key] = ob
     _BEDS['n'] = _BEDS.get('n', 0) + 1
-    link_dup(_BEDS[key], 'hood_bed_%d' % _BEDS['n'],
+    link_dup(_BEDS[key], name or 'hood_bed_%d' % _BEDS['n'],
              loc=P(x0, y0, 0.0), coll=green)
 
 
@@ -489,7 +523,7 @@ def build_hood():
     coll = collection('hood')
     r = random.Random(20261125)
     XB, YB = LC.XB, LC.YB
-    lawn = MB()
+    lawn = []
     xc = [(XB[i], XB[i + 1]) for i in range(0, len(XB) - 1, 2)]
     yc = [(YB[j], YB[j + 1]) for j in range(0, len(YB) - 1, 2)]
     # what the renders show on the rows that face the building
@@ -517,7 +551,10 @@ def build_hood():
                 owner = 'ns'
                 pats = {'N': (('grand7', 'low5', 'six', 'grand7'), ('six', 'low5', 'grand7'),
                               ('grand7', 'low5', 'six'))[i % 3]}
+            n0 = len(lawn)
             build_cell(coll, 'hood_%d%d' % (i, j), a, b, c, d, r, owner, pats, lawn)
+            if len(lawn) > n0:
+                court(coll, 'hood_%d%d_court' % (i, j), random.Random(i * 10 + j), *lawn[-1])
 
     soil = MB(); edge = MB(); green = coll; wood = MB(); metal = MB(); posts = MB(); lamps = MB()
     px0, px1 = LC.ROAD_W[1], LC.ROAD_E[0]
@@ -562,14 +599,23 @@ def build_hood():
         # sun into bloom in the opening sweep
         if LC.ROAD_W[1] - 2 < x < LC.ROAD_E[0] + 2 and LC.ROAD_N[1] - 2 < y < 135.0:
             return False
+        # ...and not through the corner beds above: on the eight corners
+        # that face the site an L of beds and slat fences runs 7.5-15.5 m
+        # out of the junction, its fence 1.05 m off the kerb - where a
+        # column 0.9 m off the kerb stood straight through the slats
+        if (any(b_[0] - 16.5 < x < b_[1] + 16.5 for b_ in (LC.ROAD_W, LC.ROAD_E))
+                and any(b_[0] - 16.5 < y < b_[1] + 16.5 for b_ in (LC.ROAD_N, LC.ROAD_S))):
+            return False
         return not (any(b_[0] - 9 < x < b_[1] + 9 for b_ in LC.ROADS_X)
                     and any(b_[0] - 9 < y < b_[1] + 9 for b_ in LC.ROADS_Y))
+    del LAMPS[:]
     for band in (LC.ROAD_S, LC.ROAD_N):
         x = -150.0
         while x < 215.0:
             for (y, dy) in ((band[0] - 0.9, 1), (band[1] + 0.9, -1)):
                 if clear(x, y) and not any(b_[0] - 1 < x < b_[1] + 1 for b_ in LC.ROADS_X):
                     lamp(lamps, x, y, 0, dy)
+                    LAMPS.append((x, y))
             x += 30.0
     for band in (LC.ROAD_W, LC.ROAD_E):
         y = -125.0
@@ -577,9 +623,9 @@ def build_hood():
             for (x, dx) in ((band[0] - 0.9, 1), (band[1] + 0.9, -1)):
                 if clear(x, y) and not any(b_[0] - 1 < y < b_[1] + 1 for b_ in LC.ROADS_Y):
                     lamp(lamps, x, y, dx, 0)
+                    LAMPS.append((x, y))
             y += 30.0
 
-    lawn.to_object('hood_lawn', M('grass'), coll)
     soil.to_object('hood_soil', M('soil'), coll)
     edge.to_object('hood_edging', M('hood_shopglass'), coll)
     posts.to_object('hood_fence_posts', M('hood_shopglass'), coll)
@@ -589,6 +635,25 @@ def build_hood():
     return coll
 
 
+def in_corner_bed(x, y, m=0.3):
+    """is (x, y) inside one of build_hood's corner beds (the L of two beds
+    1.2-3.3 m off the kerbs, 7.5-15.5 m out of the eight junction corners
+    that face the site), with a margin m"""
+    for rx in (LC.ROAD_W, LC.ROAD_E):
+        for ry in (LC.ROAD_N, LC.ROAD_S):
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    if (rx is LC.ROAD_W) == (sx > 0) and (ry is LC.ROAD_N) == (sy > 0):
+                        continue
+                    cx = rx[0] if sx < 0 else rx[1]
+                    cy = ry[0] if sy < 0 else ry[1]
+                    u, v = (x - cx) * sx, (y - cy) * sy
+                    if (7.5 - m < u < 15.5 + m and 1.2 - m < v < 3.3 + m) or \
+                       (1.2 - m < u < 3.3 + m and 7.5 - m < v < 15.5 + m):
+                        return True
+    return False
+
+
 def build_hood_trees(light_kits, big_kits):
     """Avenues in front of the neighbours.
     `light_kits`: thin-crowned sources for the far rows (a full street tree
@@ -596,12 +661,22 @@ def build_hood_trees(light_kits, big_kits):
     coll = collection('trees')
     r = random.Random(4711)
     n = [0]
+    pits, rad = [], {}
 
     def put(x, y, s, kit):
         for o in kit:
             link_dup(o, '%s_h%d' % (o.name, n[0]), loc=P(x, y, 0.0), rot_z=r.uniform(0, 6.28),
                      scale=(s, s, s * r.uniform(0.95, 1.12)), coll=coll)
         n[0] += 1
+        # every avenue tree in its pit and grille (lib_city.tree_pit) -
+        # but one that stands in a corner bed has the bed for its pit: a
+        # grille laid there was 75 mm under the bed's soil
+        if in_corner_bed(x, y):
+            return
+        k = kit[0].name
+        if k not in rad:
+            rad[k] = LC.trunk_radius(kit)
+        pits.append((x, y, rad[k] * s))
 
     def junction(x, y, m=11.0):
         return (any(b_[0] - m < x < b_[1] + m for b_ in LC.ROADS_X)
@@ -624,7 +699,27 @@ def build_hood_trees(light_kits, big_kits):
             if any(b_[0] - 1 < (x if horiz else y) < b_[1] + 1 for b_ in (LC.ROADS_X if horiz else LC.ROADS_Y)):
                 ok = False
             if ok:
+                # A lamp column 1.5 m nearer the kerb used to stand inside
+                # a crown now and then, its lantern buried in the leaves and
+                # its shaft against the trunk. The tree steps 5 m clear of
+                # it along the row (the way a street is planted round its
+                # lighting), back the other way if that is a junction.
+                for (lx, ly) in LAMPS + LC.STREET_LAMPS:
+                    ds = (x - lx) if horiz else (y - ly)
+                    if abs((y - ly) if horiz else (x - lx)) < 3.0 and abs(ds) < 5.0:
+                        for sgn in ((1, -1) if ds >= 0 else (-1, 1)):
+                            nx_, ny_ = (lx + sgn * 5.0, y) if horiz else (x, ly + sgn * 5.0)
+                            a_ = nx_ if horiz else ny_
+                            if not junction(nx_, ny_) and not any(
+                                    b_[0] - 1 < a_ < b_[1] + 1 for b_ in (LC.ROADS_X if horiz else LC.ROADS_Y)):
+                                x, y = nx_, ny_
+                                break
+                        else:
+                            ok = False
+                        break
+            if ok:
                 put(x + (r.uniform(-.3, .3) if not horiz else 0), y + (r.uniform(-.3, .3) if horiz else 0),
                     r.uniform(1.25, 1.65), light_kits[n[0] % len(light_kits)])
             s += r.uniform(13.0, 16.0) if q < 4 else r.uniform(17.0, 22.0)
+    LC.build_pits(pits, collection('hood'), 'hood_pits')
     return coll

@@ -303,8 +303,35 @@ def b_shower(g, w, d):
 
 
 def b_screen(g, L):
-    g('int_glass').box((-0.004, -L / 2, 0.02), (0.004, L / 2, 1.95))
-    g('chrome').box((-0.012, -L / 2, 1.95), (0.012, L / 2, 1.97))
+    """The sheet's glass screen across a wet room (flats 14, 17, 119, 122,
+    140, 161, 163, 164: it runs wall to wall in front of the walk-in
+    shower). Built as a glazier hangs one (build 7): an 8 mm fixed panel
+    in a black wall channel at -y with a black top channel, and - the
+    screen closing the room - a 0.70 m hinged door at +y on two black
+    hinges off the fixed panel, 4 mm gaps, a black pull bar both sides
+    centred at 1.05 m. Under 1.3 m long: one fixed panel, no door. (It was
+    one bare 2 m sheet with a chrome strip on top: from the room it read as
+    nothing at all, and as a wall with no way into the shower.) ~200 tris."""
+    Gl, K = g('int_glass'), g('int_black')
+    y0, y1 = -L / 2, L / 2
+    z0, z1 = 0.02, 1.95
+    t = 0.004
+    door = 0.70 if L >= 1.3 else 0.0
+    yd = y1 - door                                # hinge line
+    yf = yd - 0.002 if door else y1 - 0.004
+    Gl.box((-t, y0 + 0.012, z0), (t, yf, z1))     # the fixed panel
+    K.box((-0.011, y0, z0 - 0.02), (0.011, y0 + 0.016, z1))            # wall channel
+    K.box((-0.011, y0 + 0.016, z1), (0.011, yf, z1 + 0.016), skip=('-z',))   # top channel
+    if door:
+        Gl.box((-t, yd + 0.002, z0 + 0.01), (t, y1 - 0.006, z1))       # the door leaf
+        K.box((-0.006, y1 - 0.006, z0 + 0.01), (0.006, y1, z1))        # the seal on the wall
+        for zh in (0.28, 1.62):                                        # hinges, glass to glass
+            K.box((-0.013, yd - 0.035, zh), (0.013, yd + 0.035, zh + 0.08))
+        yh = y1 - 0.09
+        for s in (1.0, -1.0):                                          # the pull bar, both faces
+            K.cyl((s * 0.040, yh, 0.85), (s * 0.040, yh, 1.25), 0.009, seg=8)
+            for zs in (0.90, 1.20):
+                K.cyl((s * 0.004, yh, zs), (s * 0.040, yh, zs), 0.006, seg=6, caps=False)
 
 
 def b_kitchen(g, w, d, upper, profile=None):

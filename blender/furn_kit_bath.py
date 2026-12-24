@@ -101,7 +101,7 @@ KINDS = {
               'kept for old callers and ignored (no curved screen). Needs both walls (the drawn corner).'),
     'shower': dict(
         drawn=True,
-        params={'tray': (0, 0, 1), 'stool': (0, 0, 1)},
+        params={'tray': (0, 0, 1), 'stool': (0, 0, 1), 'glass': (1, 0, 1)},
         footprint='w = across (along the back wall, drawn 0.70-2.20), d = along the facing (out of the back '
                   'wall, drawn 0.70-1.40); the back wall is x = -d/2.',
         wall=True, solid=False,
@@ -742,8 +742,10 @@ def shower_column(k, xw, y, head='round', z_bar=1.10, z_top=2.0, arm=0.30, hand_
     ctrl = [p0, (xb + 0.012, y - 0.10, z_bar - 0.12), (xb + 0.04, y - 0.08, z_bar - 0.33),
             (xb + 0.07, y - 0.02, z_bar - 0.40), (xb + 0.085, y + 0.03, z_bar - 0.30),
             (xb + 0.075, y + 0.025, z_bar - 0.05), (xb + 0.055, y + 0.012, z_bar + 0.18), (hb[0], y, hb[2] - 0.025)]
-    hose = catmull(ctrl, 11)
-    tube(k, C, hose, 0.0075, seg=5)
+    # build 7: 30 samples round the loop, a hexagon section (it was 11
+    # samples of a pentagon: the hose read as a bent wire polygon)
+    hose = catmull(ctrl, 30)
+    tube(k, C, hose, 0.0075, seg=6)
     lathe(k, C, [(0.0, -0.025), (0.0095, -0.025), (0.0105, 0.0), (0.0, 0.002)], seg=8,
           o=(hb[0], y, hb[2] - 0.004), axis=v_norm(v_sub(hp[1], hp[0])))
 
@@ -1050,12 +1052,14 @@ def b_shower_corner(k, w, d, rng, shape=1):
     shower_column(k, cx0 + 0.003, yr, 'square', 1.10, 2.05, min(0.30, d - 0.30))
 
 
-def b_shower(k, w, d, rng, tray=0, stool=0):
+def b_shower(k, w, d, rng, tray=0, stool=0, glass=1):
     """Walk-in shower: a flush tray (tray 0 the floor's tile, 1 white
     ceramic), a black linear drain, one frameless glass panel on the front
     edge from y = -w/2 with black profiles and a black stabiliser rod, the
     back wall tiled to 2.10, a black column with a square head. stool is
-    kept for the old callers (the teak stool is gone)."""
+    kept for the old callers (the teak stool is gone). glass=0 (build 7):
+    no panel of its own - the sheet's drawn screen (partition_line) is the
+    glass, and this is the shower behind it."""
     x0, x1 = -d / 2, d / 2
     tm = ('int_tile_floor', 'int_ceramic')[int(tray) % 2]
     tray_flush(k, x0, x1, -w / 2, w / 2, tm)
@@ -1070,9 +1074,12 @@ def b_shower(k, w, d, rng, tray=0, stool=0):
     Lg = min(clamp(0.55 * w, 0.8, 1.2), max(0.3, w - 0.6))     # leave at least 0.6 m to walk in
     xg = x1 - 0.035
     ya, yb = -w / 2, -w / 2 + Lg
-    glass_pane(k, (xg, ya + 0.003), (xg, yb), 0.012, 2.0)
-    ys = yb - 0.12
-    tube(k, 'int_black', [(xg, ys, 2.0), (x0 + 0.004, ys, 2.0)], 0.007, seg=8)
+    if glass:
+        glass_pane(k, (xg, ya + 0.003), (xg, yb), 0.012, 2.0)
+        ys = yb - 0.12
+        tube(k, 'int_black', [(xg, ys, 2.0), (x0 + 0.004, ys, 2.0)], 0.007, seg=8)
+    else:
+        Lg = w                                # the screen runs the whole front
     # column on the back wall, behind the glass
     yc = clamp(ya + Lg * 0.5, -w / 2 + 0.19, w / 2 - 0.19)
     shower_column(k, x0 + 0.003, yc, 'square', 1.10, 2.05, min(0.36, d - 0.45))
@@ -1426,7 +1433,7 @@ def b_wall_cabinet(k, w, d, rng, z0=1.35, h=0.60):
         if y + r > w / 2 - t - 0.12:
             break
         lathe(k, cols[j], [(0.0, 0.0), (r - 0.01, 0.0), (r, 0.008), (r, d - 0.06), (r - 0.01, d - 0.05),
-                           (0.0, d - 0.05)], seg=10, o=(x0 + 0.02, y, zz + r), axis=(1, 0, 0),
+                           (0.0, d - 0.05)], seg=14, o=(x0 + 0.02, y, zz + r), axis=(1, 0, 0),
               smooth=[False, True, True, True, False])
     bottle(k, (x0 + xf) / 2, w / 2 - t - 0.06, zz, 0.024, 0.15, 'int_white_gloss', FIT, pump=True)
 
@@ -1495,7 +1502,7 @@ DEFAULT_SIZE = {
 # sane limits per kind: (w lo, hi), (d lo, hi)
 SIZE_LIMITS = {
     'wc': ((0.34, 0.60), (0.48, 0.80)), 'basin': ((0.40, 1.20), (0.30, 0.60)),
-    'shower_corner': ((0.70, 1.60), (0.70, 1.60)), 'shower': ((0.70, 2.40), (0.70, 1.50)),
+    'shower_corner': ((0.70, 1.60), (0.70, 1.60)), 'shower': ((0.70, 2.40), (0.70, 2.00)),
     'bath': ((1.20, 2.20), (0.60, 0.95)), 'bath_corner': ((1.10, 1.60), (1.10, 1.60)),
     'towel_rail': ((0.35, 0.80), (0.08, 0.20)), 'washing_machine': ((0.55, 0.65), (0.45, 0.70)),
     'wc_set': ((0.22, 0.45), (0.14, 0.25)), 'bath_mat': ((0.30, 1.40), (0.30, 1.00)),

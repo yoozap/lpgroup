@@ -46,6 +46,8 @@ MATDEF = {
     'chrome': ('#cdd0d4', 0.14, 1.0), 'frame_light': ('#d9d6ce', 0.48, 0.30),
     'neon_orange': ('#ff5a16', 0.4, 0.0), 'int_mirror': ('#e0e4e9', 0.03, 1.0),
     'int_lamp_shade': ('#f1e8d6', 0.7, 0.0),
+    # wet-room walls (lib_plan MAT_WTILE): the bath kit's tile, as build_furnish
+    'int_tile_white': ('#e6e4df', 0.24, 0.0),
 }
 
 

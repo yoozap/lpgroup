@@ -413,34 +413,58 @@ def plan_unit(level, num, rec, is_office):
                 else:
                     spots = [(legs[0], 0.0, 'sink')]
                 net = room_net(room)
-                taken = []
-                for (ii, ff, ww, dd), t, what in spots:
-                    c, h = ff['centre'], ff['heading']
-                    fv = fwd(h)
-                    pv = (-fv[1], fv[0])
-                    sz = [0.50, 0.42] if what == 'sink' else [0.58, 0.50]
-                    # where along the leg: as near the wanted spot as the room
-                    # allows - a duct the sheet draws inside the worktop zone
-                    # (flat 42's corner) boxes in the back of the run, and a
-                    # sink is not set into a duct
-                    best = None
-                    for k in range(-20, 21):
-                        tt = k / 40.0
-                        if abs(tt) * ww > ww / 2 - sz[0] / 2 - 0.03:
-                            continue
-                        aa = (c[0] + pv[0] * tt * ww + fv[0] * 0.03, c[1] + pv[1] * tt * ww + fv[1] * 0.03)
-                        corners = footprint(aa, [sz[0] + 0.04, sz[1] + 0.04], h) + [aa]
-                        ok = net is None or all(inside(q, net) for q in corners)
-                        clash = any(abs((aa[0] - q[0]) * pv[0] + (aa[1] - q[1]) * pv[1]) < 0.62 and
-                                    abs((aa[0] - q[0]) * fv[0] + (aa[1] - q[1]) * fv[1]) < 0.3 for q in taken)
-                        if ok and not clash:
-                            sc = abs(tt - t)
-                            if best is None or sc < best[0]:
-                                best = (sc, aa)
-                    if best is None:
-                        continue                           # nowhere clear on this leg: left out
-                    at = best[1]
-                    taken.append(at)
+
+                def place(spots):
+                    taken, got = [], []
+                    for (ii, ff, ww, dd), t, what in spots:
+                        c, h = ff['centre'], ff['heading']
+                        fv = fwd(h)
+                        pv = (-fv[1], fv[0])
+                        sz = [0.50, 0.42] if what == 'sink' else [0.58, 0.50]
+                        # where along the leg: as near the wanted spot as the room
+                        # allows - a duct the sheet draws inside the worktop zone
+                        # (flat 42's corner) boxes in the back of the run, and a
+                        # sink is not set into a duct
+                        best = None
+                        for k in range(-20, 21):
+                            tt = k / 40.0
+                            if abs(tt) * ww > ww / 2 - sz[0] / 2 - 0.03:
+                                continue
+                            aa = (c[0] + pv[0] * tt * ww + fv[0] * 0.03, c[1] + pv[1] * tt * ww + fv[1] * 0.03)
+                            corners = footprint(aa, [sz[0] + 0.04, sz[1] + 0.04], h) + [aa]
+                            ok = net is None or all(inside(q, net) for q in corners)
+                            clash = any(abs((aa[0] - q[0]) * pv[0] + (aa[1] - q[1]) * pv[1]) < 0.62 and
+                                        abs((aa[0] - q[0]) * fv[0] + (aa[1] - q[1]) * fv[1]) < 0.3 for q in taken)
+                            if ok and not clash:
+                                sc = abs(tt - t)
+                                if best is None or sc < best[0]:
+                                    best = (sc, aa)
+                        if best is None:
+                            continue                           # nowhere clear on this leg: left out
+                        taken.append(best[1])
+                        got.append((ii, h, sz, what, best[1]))
+                    return got
+                got = place(spots)
+                if 'hob' not in [g[3] for g in got] and len(spots) > 1 and w0 >= 1.8:
+                    # build 7: the second leg had no room for a hob (a duct
+                    # boxes in its back: flats 7/28/49.., 20, 125 had a
+                    # kitchen with a sink and no hob) - both on the long leg
+                    # (flat 164 still has none: a duct boxes in half of its
+                    # long leg and the short one is 0.50 m deep)
+                    # The sink goes toward the corner the other leg turns,
+                    # the hob mid-run: the free end keeps room for the tall
+                    # fridge column (lib_dress.tall_columns), which a sink
+                    # and hob at the two quarter points shut out (9 flats
+                    # lost their fridge)
+                    c0, h0 = f0['centre'], f0['heading']
+                    fv0 = fwd(h0)
+                    pv0 = (-fv0[1], fv0[0])
+                    c1 = legs[1][1]['centre']
+                    sg = 1.0 if (c1[0] - c0[0]) * pv0[0] + (c1[1] - c0[1]) * pv0[1] >= 0 else -1.0
+                    both = place([(legs[0], 0.25 * sg, 'sink'), (legs[0], 0.0, 'hob')])
+                    if 'sink' in [g[3] for g in both]:
+                        got = both
+                for ii, h, sz, what, at in got:
                     # build 6: the run under it gets the cut-out (sink) or
                     # the oven (hob) at this spot, in the leg's own frame
                     leg = legp[ii]
@@ -449,7 +473,16 @@ def plan_unit(level, num, rec, is_office):
                     lp[what + '_x'] = round(lx, 3)
                     lp[what + '_y'] = round(ly, 3)
                     if what == 'hob':
-                        wall = round(lp['d'] / 2 + lx, 3)
+                        # the hood hangs on the wall behind the run: where
+                        # the run is clipped round a column or duct (profile)
+                        # that wall is nearer than the drawn depth says - the
+                        # hood went 8-10 cm into it (flats 5, 26, 41, 68, 83,
+                        # 104, 146, 173, 188 ...)
+                        dep = lp['d']
+                        for (y0_, y1_, dd_) in lp.get('profile') or []:
+                            if y0_ < ly + 0.29 and y1_ > ly - 0.29:
+                                dep = min(dep, dd_)
+                        wall = round(dep - lp['d'] / 2 + lx, 3)
                         params = dict(wall=wall, upper=lp['upper'], ceiling=CEILING.get(level, 3.0))
                         cls = 'hob_%s_%03d' % ('u' if lp['upper'] else 'c', round(wall * 100))
                     else:
@@ -461,7 +494,86 @@ def plan_unit(level, num, rec, is_office):
             for what in ('sink', 'hob'):
                 if what + '_y' in lp:
                     leg['cls'] += '_%s%d_%d' % (what[0], round(lp[what + '_x'] * 100), round(lp[what + '_y'] * 100))
+    walk_in_showers(out, rooms, rid, add)
     return out
+
+
+WET = ('bathroom', 'wc')
+SHOWERS = ('shower', 'shower_corner', 'bath', 'bath_corner')
+
+
+def walk_in_showers(out, rooms, rid, add):
+    """Build 7: a wet room whose sheet draws only a glass screen
+    (partition_line) and no shower glyph - flats 14, 17, 119, 122, 140,
+    161, 163, 164: a 2 m screen across the end of an 8-9 m2 room - had a
+    pane of glass and bare floor behind it. The screen is a walk-in
+    shower's: the shower goes behind it, from the screen to the wall it
+    faces (the side the wc and basin are not on, 0.7..2.0 m deep): flush
+    tray, drain, tiled back wall and column, the kit's own glass left out
+    (the drawn screen is the glass). Not on the sheet: drawn False."""
+    for scr in [p for p in out if p['kind'] == 'partition_line']:
+        room = rooms[rid[scr['room']]] if scr['room'] in rid else None
+        if room is None or room.get('kind') not in WET:
+            continue
+        if any(p['kind'] in SHOWERS and p['room'] == scr['room'] for p in out):
+            continue
+        net = room_net(room)
+        if net is None:
+            continue
+        L = scr['params']['L']
+        c = scr['at']
+        n = fwd(scr['rot'])
+        u = fwd(scr['rot'] - 90.0)
+        others = [p['at'] for p in out if p['room'] == scr['room'] and p['kind'] in ('wc', 'basin')]
+        best = None
+        for sg in (1.0, -1.0):
+            deps = []
+            for e in (-0.5 * L + 0.12, 0.0, 0.5 * L - 0.12):
+                t = 0.03
+                while t < 3.0 and inside((c[0] + u[0] * e + sg * n[0] * t, c[1] + u[1] * e + sg * n[1] * t), net):
+                    t += 0.01
+                deps.append(t)
+            dep = min(deps)
+            if not 0.7 <= dep <= 2.0:
+                continue
+            # not a plain rectangle behind the screen (flat 163: a niche, the
+            # washing machine's, makes the far wall step): the back wall's
+            # tile would stand free in front of the niche - left as drawn
+            if max(deps) - dep > 0.15:
+                continue
+            # the side with no wc or basin in it
+            if any(0.0 < sg * ((q[0] - c[0]) * n[0] + (q[1] - c[1]) * n[1]) < dep and
+                   abs((q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1]) < L / 2 for q in others):
+                continue
+            if best is None or dep < best[0]:
+                best = (dep, sg)
+        if best is None:
+            continue
+        dep, sg = best
+        d = math.floor(dep * 100) / 100.0
+        # as wide as the zone behind the screen, not as the screen: in flats
+        # 17, 122, 164 the screen is 1.65 m of a 1.99 m end, and a shower of
+        # the screen's length left a strip of bare plaster inside itself
+        # (where the dressing then hung the towel rail)
+        reach = []
+        for su in (1.0, -1.0):
+            es = []
+            for f in (0.25, 0.5, 0.75):
+                q = (c[0] + sg * n[0] * d * f, c[1] + sg * n[1] * d * f)
+                e = 0.0
+                while e < 0.5 * L + 0.6 and inside((q[0] + su * u[0] * (e + 0.01), q[1] + su * u[1] * (e + 0.01)), net):
+                    e += 0.01
+                es.append(e)
+            reach.append(min(es))
+        if min(reach) < 0.3:
+            reach = [0.5 * L, 0.5 * L]
+        w = round(min(reach[0] + reach[1], 2.2), 2)
+        sh = 0.5 * (reach[0] - reach[1])
+        at = (c[0] + sg * n[0] * d / 2 + u[0] * sh, c[1] + sg * n[1] * d / 2 + u[1] * sh)
+        rot = scr['rot'] + (180.0 if sg > 0 else 0.0)          # +X out of the shower, towards the screen
+        add('shower', 'shower_%03d_%03d_ng' % (round(w * 100), round(d * 100)), dict(w=w, d=d, glass=0), at, rot,
+            dict(centre=[round(at[0], 4), round(at[1], 4)], size=[w, d], heading=rot % 360.0), scr['room'],
+            scr['src'], drawn=False, extra=dict(note='not on the sheet: the walk-in shower behind the drawn screen'))
 
 
 def plan_meta_level(lv):

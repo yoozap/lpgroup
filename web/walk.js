@@ -273,6 +273,9 @@ function segsCross( ax, ay, bx, by, cx, cy, dx, dy ) {
 }
 
 const D2R = Math.PI / 180;
+/* `?doorgrid=0`: every piece against every throat (`doorways`), as before. */
+const DOOR_CELL = 2;   // metres, the throats' grid (`doorways`)
+const WALK_DOOR_GRID = typeof location === 'undefined' || new URLSearchParams( location.search ).get( 'doorgrid' ) !== '0';
 
 /* ============================================================ the field
  *
@@ -1566,6 +1569,14 @@ export function createWalker( opts ) {
 		if ( B.on && Math.abs( li - B.li ) <= 1 ) manageFields( B.li );
 		return { kept: kept.length, dropped };
 	}
+	/* A storey is a thousand pieces against a thousand throats, nearly all of
+	 * them metres apart, and every pair was looked at: 100-130 ms of a phone's
+	 * main thread a storey, in the frame a flat opens (its field asked ahead)
+	 * and again for each storey beside the one a walk starts on. The throats
+	 * are put in a grid first and a piece is shown only those in the cells
+	 * its box (and the 0.6 m the test allows) covers - every throat the test
+	 * below would not skip is among them, so kept and dropped come out the
+	 * same, in the same order. */
 	function doorways( L, polys ) {
 		const kept = [], dropped = [];
 		const throats = [];
@@ -1573,10 +1584,40 @@ export function createWalker( opts ) {
 			const ux = ( D.bx - D.ax ) / D.w, uy = ( D.by - D.ay ) / D.w;
 			for ( const t of [ - 0.4, 0, 0.4 ] ) throats.push( [ D.cx - uy * t, D.cy + ux * t ] );
 		}
+		/* A throat off the plane (a door of no width: an infinite or
+		 * not-a-number point) never fails a piece below - it is skipped, or
+		 * no distance to it is under anything - so it is left out here. */
+		let gx0 = Infinity, gy0 = Infinity, gx1 = - Infinity, gy1 = - Infinity;
+		for ( const [ x, y ] of throats ) {
+			if ( ! ( isFinite( x ) && isFinite( y ) ) ) continue;
+			if ( x < gx0 ) gx0 = x; if ( x > gx1 ) gx1 = x;
+			if ( y < gy0 ) gy0 = y; if ( y > gy1 ) gy1 = y;
+		}
+		const gnx = isFinite( gx0 ) ? Math.floor( ( gx1 - gx0 ) / DOOR_CELL ) + 1 : 0;
+		const gny = isFinite( gy0 ) ? Math.floor( ( gy1 - gy0 ) / DOOR_CELL ) + 1 : 0;
+		const grid = new Map();
+		throats.forEach( ( [ x, y ], i ) => {
+			if ( ! ( isFinite( x ) && isFinite( y ) ) ) return;
+			const cx = Math.floor( ( x - gx0 ) / DOOR_CELL ), cy = Math.floor( ( y - gy0 ) / DOOR_CELL );
+			if ( ! ( cx >= 0 && cy >= 0 && cx < gnx && cy < gny ) ) return;
+			const k = cy * gnx + cx;
+			if ( ! grid.has( k ) ) grid.set( k, [] );
+			grid.get( k ).push( i );
+		} );
+		const near = ( b ) => {
+			const out = [];
+			const i0 = Math.max( 0, Math.floor( ( b[ 0 ] - 0.6 - gx0 ) / DOOR_CELL ) ), i1 = Math.min( gnx - 1, Math.floor( ( b[ 2 ] + 0.6 - gx0 ) / DOOR_CELL ) );
+			const j0 = Math.max( 0, Math.floor( ( b[ 1 ] - 0.6 - gy0 ) / DOOR_CELL ) ), j1 = Math.min( gny - 1, Math.floor( ( b[ 3 ] + 0.6 - gy0 ) / DOOR_CELL ) );
+			for ( let j = j0; j <= j1; j ++ ) for ( let i = i0; i <= i1; i ++ ) {
+				const c = grid.get( j * gnx + i );
+				if ( c ) for ( const t of c ) out.push( throats[ t ] );
+			}
+			return out;
+		};
 		for ( const p of polys || [] ) {
 			const P = polyOf( p.outline ? p : { outline: p } ), r = P.rings[ 0 ], b = P.bb;
 			let bad = false;
-			for ( const [ x, y ] of throats ) {
+			for ( const [ x, y ] of ( WALK_DOOR_GRID ? near( b ) : throats ) ) {
 				if ( x < b[ 0 ] - 0.6 || x > b[ 2 ] + 0.6 || y < b[ 1 ] - 0.6 || y > b[ 3 ] + 0.6 ) continue;
 				let d = inPoly( P, x, y ) ? 0 : Infinity;
 				for ( let i = 0, j = r.length - 2; i < r.length && d > 0; j = i, i += 2 )
