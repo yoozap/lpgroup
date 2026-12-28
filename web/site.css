@@ -527,8 +527,59 @@ html.scene-wait, html.scene-wait a, html.scene-wait button{cursor:progress}
   border:1px solid rgba(255,248,239,.22);
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
 }
-#floortag b{font-size:13px; letter-spacing:.12em; text-transform:uppercase}
-#floortag span{font-size:12px; color:rgba(255,248,239,.72)}
+#floortag{padding:14px 18px 14px 16px; gap:6px; background:rgba(var(--navy-rgb),.94);
+  border-color:rgba(229,175,105,.55); border-left:4px solid var(--amber);
+  box-shadow:0 10px 34px rgba(4,10,22,.5)}
+#floortag b{font-size:16px; letter-spacing:.1em; text-transform:uppercase}
+#floortag span{font-size:14px; color:#fff8ef}
+#floortag .cnt{display:flex; gap:8px; font-weight:700}
+#floortag .cnt em{font-style:normal; padding:3px 9px 4px; border-radius:3px}
+#floortag .cnt .free{background:rgba(96,186,135,.24); color:#8fe0b4}
+#floortag .cnt .gone{background:rgba(255,248,239,.12); color:rgba(255,248,239,.66)}
+#floortag i{font-style:normal; font-size:11.5px; font-weight:700; letter-spacing:.12em;
+  text-transform:uppercase; color:var(--amber); margin-top:2px}
+
+/* ------------------------------------------------- the floors, as buttons
+   Under the entrances: one button a floor. A floor with nothing left on it
+   is drawn hollow and dim, and still opens. */
+#hero .floorpick{margin-top:14px; width:max-content; max-width:100%; display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+  color:rgba(255,248,239,.72); font-size:12.5px; letter-spacing:.08em; text-transform:uppercase; pointer-events:auto}
+#hero .floorpick[hidden], body.scene2 #hero .floorpick{display:none}
+#hero .floorpick span{margin-right:6px}
+#hero .floorpick button{
+  width:40px; height:40px; padding:0; cursor:pointer; font:inherit; font-size:15px; font-weight:700;
+  color:#fff8ef; background:rgba(var(--navy-rgb),.62); border:1px solid rgba(229,175,105,.8);
+  transition:background .15s, color .15s, transform .15s;
+}
+#hero .floorpick button[data-none]{color:rgba(255,248,239,.5); border-color:rgba(255,248,239,.28)}
+#hero .floorpick button:focus-visible{outline:2px solid var(--amber); outline-offset:2px}
+@media (hover:hover){
+  #hero .floorpick button:hover{background:var(--amber); color:var(--navy); border-color:var(--amber); transform:translateY(-2px)}
+}
+@media (pointer:coarse){ #hero .floorpick button{width:44px; height:44px} #hero .floorpick button:active{background:var(--amber); color:var(--navy)} }
+@media (max-width:760px){
+  #hero .floorpick{gap:6px; font-size:10.5px}
+  #hero .floorpick span{flex:0 0 100%; margin:0}
+  #hero .floorpick button{width:calc((100% - 48px) / 9); max-width:44px; min-width:30px}
+}
+
+/* ...and in the floor view, the storey under and the storey over, on the
+   head line beside the floor's own name. */
+#typerail .fstep{display:inline-flex; gap:6px; align-self:center; pointer-events:auto}
+#typerail .fstep button{
+  position:relative; display:inline-flex; align-items:center; gap:4px; height:30px; min-width:46px; padding:0 10px 0 7px;
+  cursor:pointer; font:inherit; font-size:11.5px; font-weight:700; letter-spacing:.08em; white-space:nowrap;
+  color:#fff8ef; background:rgba(var(--navy-rgb),.7); border:1px solid rgba(229,175,105,.8);
+  transition:background .15s, color .15s;
+}
+#typerail .fstep button svg{transform:rotate(90deg)}
+#typerail .fstep button + button svg{transform:rotate(-90deg)}
+#typerail .fstep button:disabled{opacity:.32; cursor:default; min-width:30px; padding:0 7px}
+#typerail .fstep button[data-busy]{animation:fstepbusy .8s ease-in-out infinite alternate}
+@keyframes fstepbusy{ to{background:var(--amber); color:var(--navy)} }
+#typerail .fstep button:focus-visible{outline:2px solid var(--amber); outline-offset:2px}
+@media (hover:hover){ #typerail .fstep button:not(:disabled):hover{background:var(--amber); color:var(--navy)} }
+@media (pointer:coarse){ #typerail .fstep button{height:36px; min-width:52px} #typerail .fstep button::after{content:""; position:absolute; inset:-5px -3px} }
 #floortag[hidden]{display:none}
 
 /* ------------------------------------------------- the floor view's arrows
@@ -906,6 +957,14 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
   font-size:17px; font-weight:700; letter-spacing:-.01em; line-height:1;
 }
 .pbadge i{font-style:normal; font-size:15px; font-weight:600; line-height:1}
+/* a FREE flat's lozenge is the green its floor is drawn in */
+.pbadge[data-free] b{background:#7fdca8}
+.pbadge[data-free] .pb{box-shadow:0 0 0 2px #7fdca8, 0 2px 14px rgba(9,20,38,.45)}
+/* ...and the plan's key, on its head line */
+#typerail .plegend{display:inline-flex; align-items:center; gap:7px; flex:0 0 100%; color:#fff8ef; font-weight:600}
+#typerail .plegend i{width:12px; height:12px; border-radius:2px; display:inline-block}
+#typerail .plegend i.free{background:#5cc48d}
+#typerail .plegend i.gone{background:#7d8594; margin-left:10px}
 .pbadge i sup{font-size:.62em; vertical-align:.52em; margin-left:.5px}
 /* sold: the word in place of the area, and nothing about it invites a
    click. Stacked under the number and set small: a studio is sixty pixels
@@ -950,6 +1009,8 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
     padding:2px 4px 3px; border-radius:999px; line-height:1;
     background:var(--amber); color:var(--navy); font-size:11px;
   }
+  .pbadge[data-lv][data-free] em{background:#7fdca8}
+  .pbadge[data-lv][data-free] .pb{box-shadow:0 2px 14px rgba(9,20,38,.45)}
 }
 /* The three entrances, on the same small plate. Written out they are 108 px
    each on a plate 330 px across: a third of the flats under the labels, a
@@ -1181,7 +1242,7 @@ body.floorview.flatview #typerail .thead{margin-top:clamp(12px,7vh,64px)}
 .tcard .n, .tcard .m, .tcard .p{display:block}
 .tcard .n{font-size:13.5px; font-weight:600; letter-spacing:.02em}
 .tcard .m{font-size:11px; color:rgba(255,248,239,.68); margin-top:3px}
-.tcard .p{font-size:12px; margin-top:5px; color:#e5af69; font-weight:600}
+.tcard .p{font-size:12px; margin-top:5px; color:#8fe0b4; font-weight:600}
 .tcard .p .gone{color:rgba(255,248,239,.5); font-weight:400}
 /* ------------------------------------------- the open flat's own card
    The third step. A click on the floor view brings the camera down onto one
@@ -1406,6 +1467,30 @@ body.floorview.flatview .planpager{display:none}
    the veil goes (owner: "when I can hover, you can take the loader away"). */
 body:has(#boot.gone) #stage::after, body:has(#booterr:not(:empty)) #stage::after{display:none}
 @keyframes bootspin{to{transform:rotate(360deg)}}
+/* ...and since 2026-12-28 the ring is not alone: a card on the building says
+   that the 3D view is loading and what, of it, is being done (`#bootcard`,
+   site.js `bootCard`). The bare ring on the stage gives way to it. */
+#stage:not(.live)::after{content:none}
+#bootcard{
+  position:absolute; left:76%; top:47%; transform:translate(-50%,-50%);
+  display:flex; align-items:center; gap:14px; text-align:left;
+  width:max-content; max-width:min(340px, calc(100vw - 32px));
+  padding:14px 18px 15px 16px; background:rgba(var(--navy-rgb),.92); color:#fff8ef;
+  border:1px solid rgba(229,175,105,.45); border-left:4px solid var(--amber);
+  box-shadow:0 12px 36px rgba(4,10,22,.5);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+}
+@media (orientation:portrait){ #bootcard{left:50%; top:31%} }
+#bootcard .ring{flex:0 0 auto; width:22px; height:22px; border-radius:50%;
+  border:2px solid rgba(255,248,239,.3); border-top-color:var(--amber); animation:bootspin .8s linear infinite}
+#bootcard .bc{display:flex; flex-direction:column; gap:5px; min-width:190px}
+#bootcard b{font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase}
+#bootcard span{font-size:13px; line-height:1.35; color:rgba(255,248,239,.82); min-height:1.35em}
+#bootcard .bar{height:3px; margin-top:4px; background:rgba(255,248,239,.16); overflow:hidden}
+#bootcard .bar i{display:block; height:100%; width:4%; background:var(--amber)}
+/* not on a phone that has not asked for the scene, and not over an error */
+html.scene-idle #bootcard, html.scene-off #bootcard, #boot:has(#booterr:not(:empty)) #bootcard{display:none}
+@media (prefers-reduced-motion:reduce){ #bootcard .ring{animation:none} }
 #boot .t, #boot .b{display:none}
 #boot:has(#booterr:not(:empty)){background:var(--navy)}
 #boot:has(#booterr:not(:empty)) .t{display:block}

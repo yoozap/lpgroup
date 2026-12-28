@@ -167,7 +167,12 @@ window.LPpage = { SCENE, flatByN };        // for the rigs and the console
 /* Which flats are sold, for the scene (app.js `lvSold`): it does not open a
  * sold flat. Taken again whenever the sales office's list changes a status. */
 const heroAt = () => { const r = $( '#hero' ).getBoundingClientRect(); return { left: Math.round( r.left ), top: Math.round( r.top ) }; };
-const tellSold = () => { window.LPsold = new Set( FLATS.filter( f => f.status === 'sold' ).map( f => f.n ) ); };
+const tellSold = () => {
+	window.LPsold = new Set( FLATS.filter( f => f.status === 'sold' ).map( f => f.n ) );
+	// ...and the ones on hold, which the plan's drawing leaves amber between the green and the grey
+	window.LPheld = new Set( FLATS.filter( f => f.status === 'reserved' ).map( f => f.n ) );
+	if ( window.LP && window.LP.statusChanged ) window.LP.statusChanged();
+};
 tellSold();
 
 /* ------------------------------------------------------------- the facts
@@ -526,7 +531,7 @@ function heroScene() {
 	addEventListener( 'lp:door', ( e ) => {
 		doorHot = e.detail && e.detail.portal;
 		if ( ! doorHot ) return hide();
-		tag.innerHTML = `<b>${ e.detail.terrace ? t( 'Terrace stairs' ) : tf( 'Entrance {k}', { k: e.detail.k } ) }</b><span>${ t( 'Click to walk in' ) }</span>`;
+		tag.innerHTML = `<b>${ e.detail.deck ? t( 'Terrace' ) : e.detail.terrace ? t( 'Terrace stairs' ) : tf( 'Entrance {k}', { k: e.detail.k } ) }</b><span>${ t( 'Click to walk in' ) }</span>`;
 		tag.hidden = false; on = true;
 		tw = tag.offsetWidth; th = tag.offsetHeight;
 		place();
@@ -542,11 +547,21 @@ function heroScene() {
 			return place();
 		}
 		if ( ! n ) return hide();
+		floorTag( n );
+		if ( pickAt ) pickPlace(); else place();
+	} );
+	/* What a floor's card says: its name, what is free on it, and - because
+	 * a lit band alone did not tell a visitor it could be clicked - what a
+	 * click does. */
+	function floorTag( n ) {
 		const sel = onFloor( n ), free = sel.filter( f => f.status === 'available' );
-		tag.innerHTML = `<b>${ tf( 'Floor {n} of {all}', { n, all: FLOORS } ) }</b>` + ( free.length
-			? `<span>${ tf( '{free} of {all} free', { free: free.length, all: sel.length } ) } · ${ t( 'from' ) } `
-				+ `${ money( Math.min( ...free.map( f => f.price ) ) ) }</span>`
-			: `<span>${ tf( '{n} flats · all taken', { n: sel.length } ) }</span>` );
+		/* Two counts in two colours (owner, 2026-12-28): what is free in the
+		 * green the plan draws a free flat in, what is gone in its grey. */
+		tag.innerHTML = `<b>${ tf( 'Floor {n} of {all}', { n, all: FLOORS } ) }</b>`
+			+ `<span class="cnt"><em class="free">${ tf( 'Free: {n}', { n: free.length } ) }</em>`
+			+ `<em class="gone">${ tf( 'Sold: {n}', { n: sel.length - free.length } ) }</em></span>`
+			+ ( free.length ? `<span>${ t( 'from' ) } ${ money( Math.min( ...free.map( f => f.price ) ) ) }</span>` : '' )
+			+ `<i>${ t( 'Click to see the floor' ) }</i>`;
 		/* Shown, then measured, then placed - all in this one task, so the
 		 * browser paints it once, already under the pointer. Measuring it
 		 * while it is still `hidden` reads 0 off a `display:none` box and
@@ -554,8 +569,54 @@ function heroScene() {
 		tag.hidden = false;
 		on = true;
 		tw = tag.offsetWidth; th = tag.offsetHeight;
+	}
+
+	/* ------------------------------------------- the floors, as buttons
+	 * A storey is a thin band in perspective and a finger is wider than it
+	 * (owner, 2026-12-28: "it is hard to pick a floor, on a phone harder").
+	 * So every floor is also a button under the hero's type: the pointer on
+	 * one lights that storey on the building and brings its card up over the
+	 * button, a click or a tap opens it. */
+	const pick = $( '#floorpick' );
+	const levelOf = ( n ) => 'L' + String( n + 1 ).padStart( 2, '0' );
+	let pickAt = null;
+	function pickPlace() {
+		if ( ! pickAt || ! on ) return;
+		const r = pickAt.getBoundingClientRect();
+		// over the button, its left edge on the button's
+		px = r.left - GAP; py = r.top - 10 - th - GAP;
 		place();
-	} );
+	}
+	const pickLight = ( b ) => {
+		pickAt = b;
+		const lp = LP();
+		if ( lp && lp.lightLevel ) lp.lightLevel( b ? levelOf( + b.dataset.floor ) : null );
+		if ( ! b ) return hide();
+		floorTag( + b.dataset.floor );
+		pickPlace();
+	};
+	drawFloorPick = () => {
+		if ( ! pick ) return;
+		pick.innerHTML = `<span>${ t( 'Choose a floor:' ) }</span>` + Array.from( { length: FLOORS }, ( _, i ) => {
+			const n = i + 1, none = ! onFloor( n ).some( f => f.status === 'available' );
+			return `<button type="button" data-floor="${ n }"${ none ? ' data-none' : '' } aria-label="${ tf( 'Floor {n} of {all}', { n, all: FLOORS } ) }">${ n }</button>`;
+		} ).join( '' );
+		pick.hidden = false;
+	};
+	drawFloorPick();
+	if ( pick ) {
+		const btn = ( e ) => e.target.closest && e.target.closest( 'button[data-floor]' );
+		pick.addEventListener( 'pointerover', ( e ) => { const b = btn( e ); if ( b && e.pointerType === 'mouse' && b !== pickAt ) pickLight( b ); } );
+		pick.addEventListener( 'pointerleave', () => { if ( pickAt ) pickLight( null ); } );
+		pick.addEventListener( 'focusin', ( e ) => { const b = btn( e ); if ( b && b.matches( ':focus-visible' ) ) pickLight( b ); } );
+		pick.addEventListener( 'focusout', () => { if ( pickAt ) pickLight( null ); } );
+		pick.addEventListener( 'click', ( e ) => {
+			const b = btn( e );
+			if ( ! b ) return;
+			pickLight( null );
+			SCENE.openFloor( + b.dataset.floor );
+		} );
+	}
 
 	/* ------------------------------------------- the flats' own areas
 	 * One badge per flat in the floor view, standing on the middle of its
@@ -631,6 +692,7 @@ function heroScene() {
 				const gone = !! f && f.status === 'sold';
 				const v = gone ? t( 'Sold' ) : f ? m2( f.areaTotal ) : p.area != null ? m2( p.area ) : String( SCENE.showFlat().areaTotal );
 				b.toggleAttribute( 'data-sold', gone );
+				b.toggleAttribute( 'data-free', !! f && f.status === 'available' );
 				const bb = b.querySelector( 'b' );
 				if ( bb.textContent !== v ) bb.textContent = v;
 				const no = p.n != null ? String( p.n ) : p.office != null ? t( 'Office' ) + ' ' + p.office : '';
@@ -1186,10 +1248,26 @@ function fillTypeRail( floor ) {
 	 * both crowding the header. */
 	const head = el( 'div', 'thead',
 		`<a class="stepback" href="#top">${ t( '← Back to the street' ) }</a>`
-		+ `<span><b>${ floor ? tf( 'Floor {n} of {all}', { n: floor, all: FLOORS } ) : t( 'Floor' ) }</b> · ${ tf( '{n} flats', { n: on.length } ) }</span>` );
+		+ `<span><b>${ floor ? tf( 'Floor {n} of {all}', { n: floor, all: FLOORS } ) : t( 'Floor' ) }</b> · ${ tf( '{n} flats', { n: on.length } ) }</span>`
+		/* what the plan's colours mean, said once, beside its counts */
+		+ ( floor ? `<span class="plegend"><i class="free"></i>${ tf( 'Free: {n}', { n: on.filter( f => f.status === 'available' ).length } ) }`
+			+ `<i class="gone"></i>${ tf( 'Sold: {n}', { n: on.filter( f => f.status !== 'available' ).length } ) }</span>` : '' )
+		/* ...and the storeys over and under this one, a click away: going
+		 * back to the street to aim at the next band was the only way. */
+		+ ( floor ? `<span class="fstep">`
+			+ `<button type="button" data-to="${ floor - 1 }"${ floor > 1 ? '' : ' disabled' } aria-label="${ t( 'The floor below' ) }"><svg width="13" height="13" aria-hidden="true"><use href="#i-chev"/></svg>${ floor > 1 ? t( 'Floor' ) + ' ' + ( floor - 1 ) : '' }</button>`
+			+ `<button type="button" data-to="${ floor + 1 }"${ floor < FLOORS ? '' : ' disabled' } aria-label="${ t( 'The floor above' ) }"><svg width="13" height="13" aria-hidden="true"><use href="#i-chev"/></svg>${ floor < FLOORS ? t( 'Floor' ) + ' ' + ( floor + 1 ) : '' }</button>`
+			+ `</span>` : '' ) );
 	$( '.stepback', head ).addEventListener( 'click', ( e ) => {
 		e.preventDefault();
 		if ( window.LP ) window.LP.setScene( 1 );
+	} );
+	for ( const b of head.querySelectorAll( '.fstep button' ) ) b.addEventListener( 'click', () => {
+		if ( b.disabled || b.hasAttribute( 'data-busy' ) ) return;
+		// the storey is a download the first time: the button says it is coming
+		b.setAttribute( 'data-busy', '' );
+		setTimeout( () => b.removeAttribute( 'data-busy' ), 8000 );
+		SCENE.openFloor( + b.dataset.to );
 	} );
 	rail.replaceChildren( head );
 	for ( const ty of TYPES ) {
@@ -1936,8 +2014,43 @@ function setLang( to, keep = true, route = true ) {
 /* The parts that are data rather than copy. They are rebuilt rather than
  * translated in place: every one of them is a template with a number in
  * it, and a template is not a sentence you can look up. */
+let drawFloorPick = () => {};
+/* --------------------------------------------------- the opening, in words
+ * The still used to carry a bare ring while the scene was on its way (owner,
+ * 2026-12-28: "show the building with a caption - the 3D view is loading -
+ * and say WHAT is loading, not a dry loader"). The scene says which phase it
+ * is in (`lp:boot`, app.js `step`); this card says it in the visitor's words
+ * and fills a bar. It goes with the veil, when the scene is ready. */
+const BOOT_SAYS = {
+	'starting webgpu': 'Starting the graphics engine',
+	'building sky': 'Painting the sky and the daylight',
+	'loading geometry': 'Downloading the building',
+	'shading surfaces': 'Laying the materials: brick, glass, asphalt',
+	'batching draw calls': 'Assembling the street and the terrace',
+	'compiling shaders': 'Final touches: shadows and reflections',
+};
+let bootPhase = null;
+function bootCard() {
+	const ti = $( '#boottitle' ), what = $( '#bootwhat' );
+	if ( ! ti || ! what ) return;
+	ti.textContent = t( 'The 3D view is loading' );
+	what.textContent = t( BOOT_SAYS[ bootPhase ] || 'Preparing the 3D scene' );
+}
+addEventListener( 'lp:boot', ( e ) => {
+	const { p, m } = e.detail || {};
+	if ( m && BOOT_SAYS[ m ] ) { bootPhase = m; bootCard(); }
+	const fill = $( '#bootfill' );
+	if ( ! fill ) return;
+	fill.style.transition = 'width .3s';
+	fill.style.width = Math.min( 100, p || 0 ) + '%';
+	/* The last phase is one long frame with this thread held, so the bar is
+	 * handed to the compositor for it, as the veil's own was. */
+	if ( m === 'compiling shaders' ) requestAnimationFrame( () => { fill.style.transition = 'width 7s cubic-bezier(.2,.6,.3,1)'; fill.style.width = '98%'; } );
+} );
 function redraw() {
 	pickerChips();
+	drawFloorPick();
+	bootCard();
 	apply();
 	if ( openN ) openFlatCard( flatByN( openN ) );
 	formOptions();

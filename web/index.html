@@ -283,6 +283,16 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
       <div class="b"><i id="bootbar"></i></div>
       <div class="err" id="booterr"></div>
     </div>
+    <!-- What the still is waiting for, in words (site.js `bootCard`): it
+         stands on the building, where the bare ring used to turn. -->
+    <div id="bootcard" aria-live="polite">
+      <i class="ring"></i>
+      <div class="bc">
+        <b id="boottitle"></b>
+        <span id="bootwhat"></span>
+        <div class="bar"><i id="bootfill"></i></div>
+      </div>
+    </div>
   </div>
 
   <div class="wrap">
@@ -302,6 +312,9 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
     <!-- The building's own street doors: each one walks the visitor up to
          it and in, on foot (app.js "walking the building"). -->
     <p class="walkin intro" style="--d:.6s">Walk in: <a href="#walk-C1" data-walkin="1">Entrance 1</a> <a href="#walk-C2" data-walkin="2">Entrance 2</a> <a href="#walk-C3" data-walkin="3">Entrance 3</a></p>
+    <!-- Every floor as a button (site.js "the floors, as buttons"): a storey
+         is a thin band to aim at, and thinner than a finger. -->
+    <div class="floorpick intro" style="--d:.7s" id="floorpick" hidden></div>
 
     <!-- What is for sale on the storey under the camera. It takes the
          flat card's place in the floor view: the plate fills the display

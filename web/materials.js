@@ -869,6 +869,41 @@ export function buildMaterials( THREE, opts ) {
 		const uv = flatUV();
 		m.metalnessNode = float( 0.0 );
 
+		/* MODERN BOARDS (owner, 2026-12-28: "I do not like this floor, it is
+		 * old-fashioned - something better, a modern floor"): the herringbone
+		 * gives way to wide, long oak boards laid straight, in a matt natural
+		 * finish. The LAYOUT is arithmetic - a row every 19 cm, 2.1 m boards,
+		 * each row started at its own offset so no two joints line up - and
+		 * the WOOD is the teak veneer scan the furniture already uses, read
+		 * at a different place for every board so each has its own figure,
+		 * and taken to a pale oak by its luminance. No new download.
+		 * `?floor=herring` (opts.floor) lays the scanned herringbone again. */
+		if ( maps.teakDiff && opts.floor !== 'herring' ) {
+			const BW = 0.19, BL = 2.1;
+			const rowF = uv.y.div( BW ), row = floor( rowF );
+			const along = uv.x.add( hash2( row, float( 0.0 ), 11.0 ).mul( BL ) ).div( BL );
+			const col = floor( along );
+			const fa = fract( along ), fr = fract( rowF );
+			const id = hash2( col, row, 3.0 ), id2 = hash2( col, row, 57.0 );
+			// the grain runs along the board; each board reads its own patch
+			const q = vec2( uv.x.div( 1.7 ).add( id.mul( 7.31 ) ), uv.y.div( 1.15 ).add( id2.mul( 5.17 ) ) );
+			const L = lum( texture( maps.teakDiff, q ).rgb ).div( 0.27 );
+			const e = min( min( fa, oneMinus( fa ) ).mul( BL ), min( fr, oneMinus( fr ) ).mul( BW ) );
+			const gap = smoothstep( 0.0, 0.0028, e );
+			const oak = mix( vec3( ...SR( '#b4946f' ) ), vec3( ...SR( '#c4a883' ) ), id2 );
+			m.colorNode = oak.mul( pow( clamp( L, 0.3, 1.8 ), float( 0.75 ) ) )
+				.mul( float( 0.93 ).add( id.mul( 0.14 ) ) ).mul( mix( float( 0.5 ), float( 1.0 ), gap ) );
+			// a matt oil, not a lacquer: the room does not mirror in it
+			m.roughnessNode = clamp( ( maps.teakRough ? texture( maps.teakRough, q ).r.mul( 0.35 ) : float( 0.1 ) )
+				.add( 0.42 ).add( oneMinus( gap ).mul( 0.3 ) ), 0.4, 0.95 );
+			if ( maps.teakNor ) {
+				const n = texture( maps.teakNor, q ).xyz.mul( 2.0 ).sub( 1.0 );
+				const world = normalize( F_EX.mul( n.x.mul( 0.6 ) ).add( F_EY.mul( n.y.mul( 0.6 ) ) )
+					.add( vec3( 0, 1, 0 ).mul( n.z ) ) );
+				m.normalNode = normalize( cameraViewMatrix.transformDirection( world ) );
+			}
+			return m;
+		}
 		if ( maps.parquetDiff ) {
 			const TILE = 3.4;                        // the scan's real-world size
 			const q = uv.mul( 1 / TILE );

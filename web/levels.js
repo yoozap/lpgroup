@@ -1151,6 +1151,13 @@ export const LVU = {
 	amt: uniform( 0 ),
 	dim: uniform( 0 ),
 	rev: uniformArray( new Array( MAX_UNITS ).fill( 0 ), 'float' ),
+	/* What the sales office says of each flat, for the drawing's floors
+	 * (owner, 2026-12-28: "the free flats must show green"): 0 the brand's
+	 * amber (an office, a reserved flat, no list at all), 1 FREE - green,
+	 * 2 SOLD - a grey that stands back. Written by app.js `lvStateWrite`. */
+	state: uniformArray( new Array( MAX_UNITS ).fill( 0 ), 'float' ),
+	free: uniform( new THREE.Vector3( 0.07, 0.42, 0.16 ) ),
+	gone: uniform( new THREE.Vector3( 0.20, 0.22, 0.26 ) ),
 	paper: uniform( new THREE.Vector3( 0.80, 0.78, 0.74 ) ),
 	seed: uniform( 0 ),
 };
@@ -1199,7 +1206,8 @@ export function patchDrawing( m, tone, shared = null ) {
 			 * the picture as the phone has been drawing it.) */
 			const isFloor = materialReference( 'lvFloor', 'float' ).sub( 1.0 );
 			const own = atLeast( 0.5, au );
-			const fl = mix( LVU.paper, tone.amber, own );
+			const st = LVU.state.element( int( au.add( 0.5 ) ) );
+			const fl = mix( LVU.paper, mix( mix( tone.amber, LVU.free, atLeast( 0.5, st ) ), LVU.gone, atLeast( 1.5, st ) ), own );
 			const t = mix( tone.ink, fl, isFloor ).mul( oneMinus( LVU.dim ) );
 			n = { colorNode: mix( materialColor, t.mul( tone.lit ), ink ),
 				emissiveNode: mix( vec3( 0.0 ), t.mul( oneMinus( tone.lit ) ).mul( mix( float( 1.0 ), tone.gain, isFloor ) ), ink ) };
@@ -1223,7 +1231,8 @@ export function patchDrawing( m, tone, shared = null ) {
 		return;
 	}
 	const own = atLeast( 0.5, au );                  // 1 inside a flat, 0 common
-	const fl = mix( LVU.paper, tone.amber, own );
+	const st = LVU.state.element( int( au.add( 0.5 ) ) );
+	const fl = mix( LVU.paper, mix( mix( tone.amber, LVU.free, atLeast( 0.5, st ) ), LVU.gone, atLeast( 1.5, st ) ), own );
 	const t = ( cls === 'arch' ? tone.ink : fl ).mul( oneMinus( LVU.dim ) );
 	const c = m.colorNode || vec3( m.color.r, m.color.g, m.color.b );
 	m.colorNode = mix( c, t.mul( tone.lit ), ink );

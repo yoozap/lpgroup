@@ -138,7 +138,9 @@ function bootlog() {
 	} catch ( e ) {}
 	el.textContent = t;
 }
-const step = ( p, m ) => { bootbar.style.width = p + '%'; if ( m ) { bootmsg.textContent = m; __perf.mark( m ); } };
+const step = ( p, m ) => { bootbar.style.width = p + '%'; if ( m ) { bootmsg.textContent = m; __perf.mark( m ); }
+	// the page writes its own words for the phase over the still (site.js `bootCard`)
+	announce( 'boot', { p, m: m || null } ); };
 
 let renderer, scene, camera, controls, pipeline, aoPass, traaNode, clock, fly;
 let prePass, scenePass;
@@ -1945,7 +1947,7 @@ async function init() {
 	// background and the PMREM use, so every reflection in the frame agrees
 	maps.sky = skyTex;
 	const { materials, XRAY } = buildMaterials( THREE, { sunDir: SUN_DIR, sunColor: SUN_COLOR, maps,
-		flat: meta && meta.flat } );
+		flat: meta && meta.flat, floor: __q.get( 'floor' ) } );
 	if ( PLAIN ) plainMaterials( materials, await plainTable );
 	xray = XRAY;
 	sceneMaterials = materials;          // ...and the flat, when it lands
@@ -5055,7 +5057,7 @@ function lvMaps() {
 	if ( lvMapsAsked || ! maps ) return;
 	lvMapsAsked = true;
 	for ( const [ k, t ] of Object.entries( maps ) )
-		if ( /^(parquet|btile|bfloor|planks)/.test( k ) && t && t.userData && t.userData.file ) fillMap( t );
+		if ( /^(parquet|btile|bfloor|planks|teak)/.test( k ) && t && t.userData && t.userData.file ) fillMap( t );
 }
 
 const PREWARM_BOOT = __q.get( 'prewarm' ) === 'boot';
@@ -5431,7 +5433,11 @@ function lvBandUnder( px = floorPointer ) {
 /* The storey under the pointer, on the street. Nothing has to be loaded for
  * this - it is a band of light on the facade - so it answers from the first
  * frame; the level itself is fetched once the pointer has rested on it. */
+/* A storey lit by the PAGE (its floor buttons, `LP.lightLevel`): held whatever
+ * the pointer is over, until the page lets it go. */
+let lvHotPin = null;
 function lvBandTest() {
+	if ( lvHotPin ) { bwHotSet( null ); return lvSetHot( sceneNo === 1 ? lvHotPin : null ); }
 	if ( ! floorPointer || ! lvPick || sceneNo !== 1 || ! flyAllowed || tweens.length ) {
 		bwHotSet( null );
 		return lvSetHot( null );
@@ -5524,6 +5530,23 @@ function lvOpenLevel( id, flatN = null ) {
  * why. No list (the render lab) and nothing is sold. */
 const lvSold = ( n ) => !! ( window.LPsold && window.LPsold.has( String( n ) ) );
 const lvShut = ( u ) => !! ( u && ! u.office && lvSold( u.n ) );
+/* ...and the drawing's floors say it too: green for a flat that is free, grey
+ * for one that is sold, the brand's amber for the rest (an office, a flat on
+ * hold - `LPheld` - or a page with no list). `?planstate=0`: all amber.
+ * `?free=`/`?gone=` set the two colours for a shot. */
+const LV_STATE = __q.get( 'planstate' ) !== '0';
+if ( __q.get( 'free' ) ) LVL.LVU.free.value.set( ...new THREE.Color( __q.get( 'free' ) ).toArray() );
+if ( __q.get( 'gone' ) ) LVL.LVU.gone.value.set( ...new THREE.Color( __q.get( 'gone' ) ).toArray() );
+function lvStateWrite() {
+	const L = lvLevel( lvOpen ), A = LVL.LVU.state.array;
+	for ( let k = 0; k < LVL.MAX_UNITS; k ++ ) A[ k ] = 0;
+	if ( ! L || ! LV_STATE || ! window.LPsold ) return;
+	for ( const u of L.units ) {
+		if ( u.office || ! ( u.k > 0 && u.k < LVL.MAX_UNITS ) ) continue;
+		const n = String( u.n );
+		A[ u.k ] = window.LPsold.has( n ) ? 2 : ( window.LPheld && window.LPheld.has( n ) ) ? 0 : 1;
+	}
+}
 function lvOpenFlat( n ) {
 	if ( n == null || ! frameP || lvSold( n ) ) return false;
 	if ( LVL.planReady() && ! LVL.flatByN( n ) ) return false;
@@ -5574,6 +5597,7 @@ function lvEnter( id, flatN = null ) {
 		planStepReset();
 		if ( fromStreet ) setPlanUp();
 		lvOpen = id;
+		lvStateWrite();
 		lvFocusK = 0; lvHotK = 0; lvRooms = [];
 		lvRev.fill( 0 ); lvRevT.fill( 0 );
 		for ( let k = 0; k < LVL.MAX_UNITS; k ++ ) LVL.LVU.rev.array[ k ] = 0;
@@ -6054,6 +6078,15 @@ LVL.hooks.doorsOf = ( id ) => { const P = lvParts.get( id ); return P ? P.doors 
 function lvInstallApi( LP ) {
 	Object.defineProperties( LP, Object.getOwnPropertyDescriptors( {
 		openLevel: ( id ) => lvOpenLevel( String( id ) ),
+		/* the sales office's list has changed: the drawing's floors follow */
+		statusChanged: () => { lvStateWrite(); invalidate( 4 ); },
+		/* light a storey's band from the page ('L05'), or let it go (null) */
+		lightLevel: ( id ) => {
+			lvHotPin = id && lvMetaLevel( String( id ) ) ? String( id ) : null;
+			if ( lvHotPin ) { bwHotSet( null ); lvSetHot( sceneNo === 1 ? lvHotPin : null ); }
+			else { lvSetHot( null ); floorDirty = true; }
+			invalidate();
+		},
 		openFlat: ( n ) => lvOpenFlat( n ),
 		closeFlat: () => {
 			if ( bwOn ) return bwExit( 'plan' );
@@ -7315,13 +7348,66 @@ function bwBuildDoors() {
 	}
 	scene.add( bwPick );
 }
+/* The TERRACE is a way in as well (owner, 2026-12-28: "a click on the terrace
+ * must take me onto the terrace"): its deck at +4.8, as plan_meta's L01 walk
+ * polygon has it, is one more hit quad - lying flat, built the first time the
+ * plan's numbers are in - and a pointer on it, or on what stands on it, puts
+ * the visitor on the deck where they pointed. `bwDeckAt` is that point, in
+ * plan metres. */
+let bwDeck = null, bwDeckAt = null;
+function bwDeckPick() {
+	if ( bwDeck || ! lvPM || ! frameP ) return bwDeck;
+	const L = ( lvPM.levels || [] ).find( l => l.id === 'L01' );
+	const T = L && L.nav && ( L.nav.walk || [] ).find( p => p.kind === 'terrace' );
+	const ring = T && LVL.ringOf( T.poly || T );
+	if ( ! ring || ring.length < 3 ) { bwDeck = false; return null; }
+	const b = LVL.bboxOf( [ ring ] ), IN = 0.5;       // clear of the facade and the parapet
+	const z = ( T.z != null ? T.z : L.z ) + 0.06;
+	const q = [ [ b.x0 + IN, b.y0 + IN ], [ b.x1 - IN, b.y0 + IN ], [ b.x1 - IN, b.y1 - IN ], [ b.x0 + IN, b.y1 - IN ] ]
+		.map( ( [ x, y ] ) => frameP.world( x, y, z ) );
+	const g = new THREE.BufferGeometry();
+	g.setAttribute( 'position', new THREE.Float32BufferAttribute( q.flatMap( v => [ v.x, v.y, v.z ] ), 3 ) );
+	g.setIndex( [ 0, 1, 2, 0, 2, 3 ] );
+	const m = new THREE.Mesh( g, new THREE.MeshBasicMaterial( { side: THREE.DoubleSide } ) );
+	m.visible = false;
+	m.name = 'terrace_pick';
+	m.userData.box = { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, z: z - 0.06 };
+	scene.add( m );
+	bwDeck = m;
+	return m;
+}
+function bwDeckUnder() {
+	const D = bwDeckPick();
+	if ( ! D ) return null;
+	const hit = _fray.intersectObject( D, false )[ 0 ];
+	if ( ! hit ) return null;
+	/* What the pointer is really on: the deck itself, or something standing
+	 * on it (a parasol, a tree, a bench) - not the block in front of it. */
+	const solid = _fray.intersectObjects( [ groups.main, groups.tower ].filter( Boolean ), true )
+		.find( h => h.object.isMesh && h.object.visible );
+	const B = D.userData.box;
+	if ( solid && solid.distance < hit.distance - 0.3 ) {
+		const p = frameP.plan( solid.point );
+		if ( p[ 0 ] < B.x0 || p[ 0 ] > B.x1 || p[ 1 ] < B.y0 || p[ 1 ] > B.y1 || p[ 2 ] < B.z - 0.2 || p[ 2 ] > B.z + 7 ) return null;
+	}
+	const at = frameP.plan( hit.point );
+	bwDeckAt = [ at[ 0 ], at[ 1 ] ];
+	return 'terrace';
+}
+/* Onto the deck where the visitor pointed, looking along the promenade. */
+function bwWalkDeck() {
+	const D = bwDeckPick(), B = D && D.userData.box;
+	if ( ! B ) return false;
+	const at = bwDeckAt || [ ( B.x0 + B.x1 ) / 2, ( B.y0 + B.y1 ) / 2 ];
+	return bwWalk( { level: 'L01', at, z: B.z, heading: at[ 0 ] < ( B.x0 + B.x1 ) / 2 ? 0 : Math.PI }, { from: 'street' } );
+}
 function bwDoorUnder( px ) {
 	if ( ! px || ! bwPick ) return null;
 	const r = renderer.domElement.getBoundingClientRect();
 	_fndc.set( ( px[ 0 ] - r.left ) / r.width * 2 - 1, - ( ( px[ 1 ] - r.top ) / r.height ) * 2 + 1 );
 	_fray.setFromCamera( _fndc, camera );
 	const hit = _fray.intersectObjects( bwPick.children, false )[ 0 ];
-	if ( ! hit ) return null;
+	if ( ! hit ) return bwDeckUnder();
 	/* ...and only if nothing of the street stands in front of it (a tree, a
 	 * parasol): the door has to be what the pointer is on. */
 	const solid = _fray.intersectObjects( [ groups.main, groups.tower ].filter( Boolean ), true )
@@ -7334,7 +7420,7 @@ function bwHotSet( id ) {
 	if ( id && FLAT_GONE ) lvPrewarm();    // intent: a door you could walk in by
 	bwHot = id;
 	const k = id ? ( /^C(\d)$/.exec( id ) || [] )[ 1 ] : null;
-	announce( 'door', { portal: id, k: k ? + k : null, terrace: id === 'podium' } );
+	announce( 'door', { portal: id, k: k ? + k : null, terrace: id === 'podium', deck: id === 'terrace' } );
 	embedCursor( false );
 	invalidate( 2 );
 }
@@ -7819,6 +7905,7 @@ function initEmbed() {
 			/* A street door: the camera walks up to it and the visitor is
 			 * on foot from there. */
 			const door = bwHot || bwDoorUnder( [ e.clientX, e.clientY ] );
+			if ( door === 'terrace' ) { bwWalkDeck(); return; }
 			if ( door ) { bwWalk( { portal: door }, { from: 'street' } ); return; }
 			const id = lvHotLevel || lvBandUnder( [ e.clientX, e.clientY ] );
 			if ( id ) { lvOpenLevel( id ); return; }
