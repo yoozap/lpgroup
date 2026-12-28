@@ -163,6 +163,52 @@ export const JSON_CACHE = typeof document !== 'undefined' && !! document.body &&
 	&& new URLSearchParams( location.search ).get( 'jsoncache' ) !== 'old';
 export const jsonInit = () => JSON_CACHE ? {} : { cache: 'no-store' };
 const index = { byId: new Map(), byN: new Map() };
+/* ------------------------------------------------------ the site, amended
+ * Office 7 opens onto the terrace (owner, 2026-12-28: "one must be able to
+ * go out onto the terrace from here"). The street model stands a typical
+ * storey's loggia in that bay - its rail across the opening, and the frame
+ * of the window and door of a back wall the office does not have, which
+ * hung in the room as a black bar - and the plan had a wall's thickness of
+ * nothing between the office floor and the deck, with a sideboard set
+ * against the opening as if it were a wall.
+ *
+ * The models are Blender's and are not rebuilt here, so the amendment is
+ * made as they are read, in one place: a strip of floor through the opening
+ * (`way`), the bay's two side fins as the solids they are (`fins`), the
+ * sideboard left out (`omit`), and the rail and the orphan frames taken out
+ * of the welded street model (app.js `siteCarve`, which reads `rail` and
+ * `orphans`). When the build carries these itself, this block goes.
+ * All in plan metres; z over the storey's floor. */
+export const SITE = {
+	level: 'L01',
+	way: [ 61.80, 62.12, 23.64, 25.42 ],
+	fins: [ [ 61.85, 63.34, 23.50, 23.62 ], [ 61.85, 63.34, 25.44, 25.64 ] ],
+	omit: new Set( [ 'in_L01_o7_furn_sideboard1__int_wood_walnut' ] ),
+	rail: { mat: /^rail_balcony/, box: [ 61.90, 62.10, 23.50, 25.50, - 0.05, 1.20 ] },
+	/* a street-model window or door frame standing more than `inset` inside
+	 * an office's own floor is in no wall of that office */
+	orphans: { mat: /^frame_bronze/, inset: 0.6, z: [ - 0.05, 3.0 ] },
+};
+const rectOf = ( [ x0, x1, y0, y1 ] ) => [ [ x0, y0 ], [ x1, y0 ], [ x1, y1 ], [ x0, y1 ] ];
+function amendPlan( m ) {
+	const L = ( m.levels || [] ).find( l => l.id === SITE.level );
+	if ( ! L || ! L.nav || L.nav.amended ) return;
+	L.nav.amended = true;
+	( L.nav.walk = L.nav.walk || [] ).push( { poly: { outline: rectOf( SITE.way ) }, z: L.z, kind: 'terrace', way: true } );
+	for ( const f of SITE.fins ) ( L.nav.solid = L.nav.solid || [] ).push( { outline: rectOf( f ) } );
+	if ( L.nav.furn ) L.nav.furn = L.nav.furn.filter( f => ! SITE.omit.has( f.node ) );
+}
+/** The same, for interior/furn/index.json: the pieces left out. */
+export function amendFurn( ix ) {
+	for ( const lv of Object.values( ( ix && ix.levels ) || {} ) )
+		for ( const U of Object.values( lv.units || {} ) )
+			if ( U.pieces ) U.pieces = U.pieces.filter( p => ! SITE.omit.has( p.node ) );
+	return ix;
+}
+/* Whoever needs the plan the moment it is in (app.js `siteCarve`). */
+const planHooks = [];
+let planGot = null;
+export function planHook( fn ) { if ( planGot ) fn( planGot ); else planHooks.push( fn ); }
 export function planMeta() {
 	if ( planReq ) return planReq;
 	planReq = ( async () => {
@@ -171,7 +217,10 @@ export function planMeta() {
 				const r = await fetch( './plan_meta.json', jsonInit() );
 				if ( ! r.ok ) throw new Error( 'plan_meta.json ' + r.status );
 				const m = await r.json();
+				amendPlan( m );
 				indexPlan( m );
+				planGot = m;
+				for ( const f of planHooks.splice( 0 ) ) { try { f( m ); } catch ( e ) { console.warn( 'plan hook', e ); } }
 				return m;
 			} catch ( e ) {
 				if ( k === 2 ) { planReq = null; throw e; }
@@ -778,6 +827,7 @@ export function buildFurniture( root, lvIndex, mats, onMissing, lean = false ) {
 		const mat = mats( mname );
 		if ( ! mat ) { missing.add( mname ); return; }
 		const name = nodeName( o );
+		if ( SITE.omit.has( name ) ) return;            // see SITE
 		if ( ! o.geometry.boundingBox ) o.geometry.computeBoundingBox();
 		heights.set( name, Math.max( heights.get( name ) || 0, o.geometry.boundingBox.max.y * o.scale.y ) );
 		const key = o.geometry.uuid + '|' + mname;

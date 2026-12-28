@@ -1,0 +1,8 @@
+/* TEAM */
+Design and development: LTD systemctl
+Site: https://systemctl.sh
+Contact: hello@systemctl.sh
+
+/* SITE */
+Client: LP Group (Todria 11, Rustavi)
+Language: Georgian / English

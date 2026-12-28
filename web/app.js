@@ -1962,6 +1962,7 @@ async function init() {
 	await scrollRest();
 	step( 76, 'batching draw calls' );
 	optimise( gltf.scene );
+	LVL.planHook( siteCarve );
 	// what the floor view needs to draw the storey as a plan: the row's own
 	// bay table, and the patch on the materials that were just welded
 	planSetupFrame();
@@ -7348,6 +7349,65 @@ function bwBuildDoors() {
 	}
 	scene.add( bwPick );
 }
+/* What levels.js `SITE` takes out of the welded street model, once the plan
+ * is in: the loggia rail across office 7's way onto the terrace, and every
+ * window or door frame the street model stands INSIDE an office - the back
+ * wall of a typical storey's loggia, which an office has not got, so its
+ * sill hung in the room as a black bar (owner, 2026-12-28). A triangle goes
+ * when all three of its corners are in the cut; it is collapsed in the
+ * index, so nothing is rebuilt and the weld stays one draw. */
+function siteCarve( pm ) {
+	const S = LVL.SITE, L = ( pm.levels || [] ).find( l => l.id === S.level );
+	if ( ! L || ! frameP ) return;
+	const t0 = performance.now();
+	const rings = ( L.offices || [] ).map( o => LVL.ringOf( o.poly ) ).filter( r => r && r.length > 2 )
+		.map( r => ( { r, b: LVL.bboxOf( [ r ] ) } ) );
+	const deep = ( x, y, inset ) => {
+		for ( const { r, b } of rings ) {
+			if ( x < b.x0 + inset || x > b.x1 - inset || y < b.y0 + inset || y > b.y1 - inset ) continue;
+			let inside = false, near = Infinity;
+			for ( let i = 0, j = r.length - 1; i < r.length; j = i ++ ) {
+				const ax = r[ j ][ 0 ], ay = r[ j ][ 1 ], bx = r[ i ][ 0 ], by = r[ i ][ 1 ];
+				if ( ( ay > y ) !== ( by > y ) && x < ( bx - ax ) * ( y - ay ) / ( by - ay ) + ax ) inside = ! inside;
+				const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+				const t = Math.max( 0, Math.min( 1, ( ( x - ax ) * dx + ( y - ay ) * dy ) / l2 ) );
+				near = Math.min( near, Math.hypot( x - ax - dx * t, y - ay - dy * t ) );
+			}
+			if ( inside && near > inset ) return true;
+		}
+		return false;
+	};
+	const R = S.rail.box, O = S.orphans;
+	const cuts = [
+		[ S.rail.mat, ( x, y, z ) => x > R[ 0 ] && x < R[ 1 ] && y > R[ 2 ] && y < R[ 3 ] && z > R[ 4 ] && z < R[ 5 ] ],
+		[ O.mat, ( x, y, z ) => z > O.z[ 0 ] && z < O.z[ 1 ] && deep( x, y, O.inset ) ],
+	];
+	const v = new THREE.Vector3();
+	let gone = 0;
+	for ( const g of [ groups.tower, groups.main ] ) if ( g ) g.traverse( ( o ) => {
+		const geo = o.isMesh && o.geometry, I = geo && geo.index, P = geo && geo.attributes.position;
+		const name = o.isMesh && ! Array.isArray( o.material ) && o.material ? o.material.name : '';
+		const cut = I && P && ( cuts.find( c => c[ 0 ].test( name ) ) || [] )[ 1 ];
+		if ( ! cut ) return;
+		o.updateMatrixWorld();
+		const zLo = L.z - 0.1, zHi = L.z + 3.1, e = o.matrixWorld.elements, ia = I.array;
+		const hit = ( i ) => {
+			// the height first: nearly every corner is on another storey
+			const wy = e[ 1 ] * P.getX( i ) + e[ 5 ] * P.getY( i ) + e[ 9 ] * P.getZ( i ) + e[ 13 ];
+			if ( wy < zLo || wy > zHi ) return false;
+			const p = frameP.plan( v.fromBufferAttribute( P, i ).applyMatrix4( o.matrixWorld ) );
+			return cut( p[ 0 ], p[ 1 ], p[ 2 ] - L.z );
+		};
+		let n = 0;
+		for ( let t = 0; t < ia.length; t += 3 ) {
+			if ( ia[ t ] === ia[ t + 1 ] || ! hit( ia[ t ] ) || ! hit( ia[ t + 1 ] ) || ! hit( ia[ t + 2 ] ) ) continue;
+			ia[ t + 1 ] = ia[ t + 2 ] = ia[ t ];
+			n ++;
+		}
+		if ( n ) { I.needsUpdate = true; gone += n; }
+	} );
+	if ( gone ) { invalidate( 4 ); console.info( 'site: ' + gone + ' triangles of the street model taken out of the offices, ' + Math.round( performance.now() - t0 ) + ' ms' ); }
+}
 /* The TERRACE is a way in as well (owner, 2026-12-28: "a click on the terrace
  * must take me onto the terrace"): its deck at +4.8, as plan_meta's L01 walk
  * polygon has it, is one more hit quad - lying flat, built the first time the
@@ -7568,7 +7628,7 @@ let lvFurnIdx = null;
 function lvFurnIndex() {
 	if ( ! lvFurnIdx ) lvFurnIdx = fetch( './interior/furn/index.json', LVL.jsonInit() )
 		.then( r => r.ok ? r.json() : null ).catch( () => null )
-		.then( ( j ) => { if ( ! j ) lvFurnIdx = null; return j; } );
+		.then( ( j ) => { if ( ! j ) lvFurnIdx = null; else LVL.amendFurn( j ); return j; } );
 	return lvFurnIdx;
 }
 /* LV_ORDER (step 2-storey): the furniture's bytes are asked for at the

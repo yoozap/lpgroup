@@ -10,6 +10,8 @@ web/         the sales page, and the render lab behind it
 serve.py     tiny static server (no-cache, so edits show up immediately)
 ```
 
+Design and development: **LTD systemctl** · <https://systemctl.sh> · <hello@systemctl.sh>
+
 ## Run it
 
 ```bash

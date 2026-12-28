@@ -283,6 +283,8 @@ export const KA = {
 	'The project': 'პროექტი',
 	'Available flats': 'თავისუფალი ბინები',
 	'Follow': 'გამოგვყევით',
+	'Development by <a data-by="" href="https://systemctl.sh" target="_blank" rel="noopener noreferrer">LTD systemctl</a> · <a href="mailto:hello@systemctl.sh">hello@systemctl.sh</a>':
+		'საიტის შემქმნელი: <a data-by="" href="https://systemctl.sh" target="_blank" rel="noopener noreferrer">შპს systemctl</a> · <a href="mailto:hello@systemctl.sh">hello@systemctl.sh</a>',
 	'Facebook': 'Facebook',
 	'The render, in detail': 'რენდერი დეტალურად',
 
