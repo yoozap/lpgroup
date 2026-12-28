@@ -4993,6 +4993,20 @@ let lvHotK = 0;             // ...and the one under the pointer
 let lvRooms = [];           // the open flat's rooms (levels.js `roomsOf`)
 let lvAsk = 0;              // only the latest open request acts
 let lvWaiting = null;       // the level a click is waiting on, for the cursor
+/* From the street to a storey's plan, the badges wait for the plan (owner,
+ * 2026-12-28: "at first only the numbers hang in space, and the background
+ * comes seconds later"): they were told the moment the storey was entered,
+ * over a picture that had not left the street yet, and stood there for as
+ * long as the first frames of the flight took. `lvArrive` holds them until
+ * the camera is there, and the page's "opening floor N" card (`lp:wait`,
+ * raised in `lvWith`) stays up until the same moment. */
+let lvArrive = false;
+function lvArrived() {
+	if ( ! lvArrive ) return;
+	lvArrive = false;
+	announce( 'wait', { on: false } );
+	lvBadgeTell( true );
+}
 let lvWarm = Promise.resolve();   // one part's pipelines at a time
 /* ...and a storey somebody is WAITING for goes before the street's own late
  * arrivals. The trees, the small materials and the neighbourhood are brought
@@ -5324,10 +5338,11 @@ function lvWith( id, then ) {
 	const ask = ++ lvAsk;
 	lvWaiting = id;
 	embedCursor( false );
+	announce( 'wait', { on: true, level: id, floor: Math.max( 0, lvStorey( id ) - 1 ) } );
 	lvFurnPrefetch( id );
 	if ( ! LV_GATE ) {
 		lvPart( id ).catch( () => {} ); lvPart( 'cores' ).catch( () => {} );
-		return LVL.planMeta().then( ( pm ) => { lvPM = pm; lvWaiting = null; then(); return true; } );
+		return LVL.planMeta().then( ( pm ) => { lvPM = pm; lvWaiting = null; then(); if ( ! lvArrive ) announce( 'wait', { on: false } ); return true; } );
 	}
 	return Promise.all( [ lvPart( id ), lvPart( 'cores' ),
 		LVL.roomsLite().then( ( r ) => { lvLite = r; } ) ] ).then( () => {
@@ -5335,10 +5350,11 @@ function lvWith( id, then ) {
 		lvWaiting = null;
 		embedCursor( false );
 		then();
+		if ( ! lvArrive ) announce( 'wait', { on: false } );
 		return true;
 	}, ( e ) => {
 		console.warn( 'level ' + id + ' could not be opened:', e );
-		if ( ask === lvAsk ) { lvWaiting = null; embedCursor( false ); }
+		if ( ask === lvAsk ) { lvWaiting = null; embedCursor( false ); announce( 'wait', { on: false } ); }
 		return false;
 	} );
 }
@@ -5632,7 +5648,8 @@ function lvEnter( id, flatN = null ) {
 		animateSlice( towerPlane, L.z + LV_CUT, FLOOR_IN, 0 );
 		const pose = u ? lvFocusPose() : planPose();
 		if ( ! fromStreet ) { pose.lift = 0; pose.ease = easeInOut; }
-		flyCamera( pose, fromStreet && ! u ? FLOOR_IN : FOCUS_DUR + 400, 0, () => setMode( 'hero' ) );
+		lvArrive = fromStreet;
+		flyCamera( pose, fromStreet && ! u ? FLOOR_IN : FOCUS_DUR + 400, 0, () => { setMode( 'hero' ); lvArrived(); } );
 		shadowDirty();
 		invalidate();
 	} finally { sceneSettling = false; flyApply(); }
@@ -5651,6 +5668,7 @@ function lvLeave( animate = true ) {
 		lvFocusK = 0; lvHotK = 0; lvRooms = [];
 		roomFocus = - 1;
 		lvInsideSet( false );
+		if ( lvArrive ) { lvArrive = false; announce( 'wait', { on: false } ); }
 		announce( 'scene', { scene: 1, floor: 0, view: 'street' } );
 		$( 's_1' ).setAttribute( 'aria-pressed', 'true' );
 		$( 's_2' ).setAttribute( 'aria-pressed', 'false' );
@@ -5817,7 +5835,9 @@ function lvHoverTest() {
 const _lvq = new THREE.Vector3();
 let lvBadgeSaid = '';
 function lvBadgeTell( force = false ) {
-	if ( ! lvDrawOwns() ) {
+	// a flight that was cut short has arrived as well
+	if ( lvArrive && ! tweens.length && ! sceneSettling ) { lvArrived(); return; }
+	if ( ! lvDrawOwns() || lvArrive ) {
 		if ( lvBadgeSaid === '' && ! force ) return;
 		lvBadgeSaid = '';
 		announce( 'planbadge', { badges: [], entrances: [], on: false } );
@@ -13184,6 +13204,7 @@ function frame() {
 	}
 	// the area badges ride the plan, so they move with the camera as well
 	if ( shifted && planDrawOwns() ) planBadgeTell();
+	if ( lvArrive && ! tweens.length && ! sceneSettling ) lvArrived();
 	if ( shifted && FLAT_GONE ) lvBadgeTell();
 	// ...and so do the room dots on the open flat
 	if ( shifted || busy ) { roomDotTell(); roomShellStep(); }

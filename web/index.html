@@ -280,6 +280,18 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
 <!-- =============================================================== hero -->
 <main id="top">
 <section id="hero">
+  <!-- A floor on its way: from the click until its plan is on the screen
+       (site.js `lp:wait`). -->
+  <div id="floorwait" aria-live="polite" hidden>
+    <div class="waitcard">
+      <i class="ring"></i>
+      <div class="bc">
+        <b id="fwtitle"></b>
+        <span id="fwwhat"></span>
+        <div class="bar"><i></i></div>
+      </div>
+    </div>
+  </div>
   <div id="boot">
     <div>
       <div class="t" id="bootmsg">starting webgpu</div>
@@ -288,7 +300,7 @@ else addEventListener( 'DOMContentLoaded', function () { setTimeout( window.__sc
     </div>
     <!-- What the still is waiting for, in words (site.js `bootCard`): it
          stands on the building, where the bare ring used to turn. -->
-    <div id="bootcard" aria-live="polite">
+    <div id="bootcard" class="waitcard" aria-live="polite">
       <i class="ring"></i>
       <div class="bc">
         <b id="boottitle"></b>

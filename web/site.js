@@ -2047,7 +2047,31 @@ addEventListener( 'lp:boot', ( e ) => {
 	 * handed to the compositor for it, as the veil's own was. */
 	if ( m === 'compiling shaders' ) requestAnimationFrame( () => { fill.style.transition = 'width 7s cubic-bezier(.2,.6,.3,1)'; fill.style.width = '98%'; } );
 } );
+/* A floor on its way. The scene says when it starts to wait for a storey
+ * and when that storey's plan is on the screen (`lp:wait`); a wait shorter
+ * than a blink is not announced at all. */
+let waitT = 0, waitFloor = null;
+function waitCard() {
+	const ti = $( '#fwtitle' ), what = $( '#fwwhat' );
+	if ( ! ti || ! what ) return;
+	ti.textContent = waitFloor ? tf( 'Opening floor {n}', { n: waitFloor } ) : t( 'Opening the floor' );
+	what.textContent = t( 'Loading the plan and the flats' );
+}
+addEventListener( 'lp:wait', ( e ) => {
+	const box = $( '#floorwait' ), d = e.detail || {};
+	if ( ! box ) return;
+	clearTimeout( waitT );
+	if ( d.on ) {
+		waitFloor = d.floor || null;
+		waitCard();
+		waitT = setTimeout( () => { box.hidden = false; requestAnimationFrame( () => box.classList.add( 'on' ) ); }, 220 );
+	} else {
+		box.classList.remove( 'on' );
+		waitT = setTimeout( () => { box.hidden = true; }, 280 );
+	}
+} );
 function redraw() {
+	waitCard();
 	pickerChips();
 	drawFloorPick();
 	bootCard();

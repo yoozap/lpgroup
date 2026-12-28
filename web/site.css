@@ -1471,7 +1471,7 @@ body:has(#boot.gone) #stage::after, body:has(#booterr:not(:empty)) #stage::after
    that the 3D view is loading and what, of it, is being done (`#bootcard`,
    site.js `bootCard`). The bare ring on the stage gives way to it. */
 #stage:not(.live)::after{content:none}
-#bootcard{
+.waitcard{
   position:absolute; left:76%; top:47%; transform:translate(-50%,-50%);
   display:flex; align-items:center; gap:14px; text-align:left;
   width:max-content; max-width:min(340px, calc(100vw - 32px));
@@ -1480,17 +1480,27 @@ body:has(#boot.gone) #stage::after, body:has(#booterr:not(:empty)) #stage::after
   box-shadow:0 12px 36px rgba(4,10,22,.5);
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
 }
-@media (orientation:portrait){ #bootcard{left:50%; top:31%} }
-#bootcard .ring{flex:0 0 auto; width:22px; height:22px; border-radius:50%;
+@media (orientation:portrait){ .waitcard{left:50%; top:31%} }
+.waitcard .ring{flex:0 0 auto; width:22px; height:22px; border-radius:50%;
   border:2px solid rgba(255,248,239,.3); border-top-color:var(--amber); animation:bootspin .8s linear infinite}
-#bootcard .bc{display:flex; flex-direction:column; gap:5px; min-width:190px}
-#bootcard b{font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase}
-#bootcard span{font-size:13px; line-height:1.35; color:rgba(255,248,239,.82); min-height:1.35em}
-#bootcard .bar{height:3px; margin-top:4px; background:rgba(255,248,239,.16); overflow:hidden}
-#bootcard .bar i{display:block; height:100%; width:4%; background:var(--amber)}
+.waitcard .bc{display:flex; flex-direction:column; gap:5px; min-width:190px}
+.waitcard b{font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase}
+.waitcard span{font-size:13px; line-height:1.35; color:rgba(255,248,239,.82); min-height:1.35em}
+.waitcard .bar{height:3px; margin-top:4px; background:rgba(255,248,239,.16); overflow:hidden}
+.waitcard .bar i{display:block; height:100%; width:4%; background:var(--amber)}
 /* not on a phone that has not asked for the scene, and not over an error */
 html.scene-idle #bootcard, html.scene-off #bootcard, #boot:has(#booterr:not(:empty)) #bootcard{display:none}
-@media (prefers-reduced-motion:reduce){ #bootcard .ring{animation:none} }
+@media (prefers-reduced-motion:reduce){ .waitcard .ring{animation:none} }
+/* The same card while a FLOOR is on its way (owner, 2026-12-28: "this view
+   takes time to load, at first only the numbers hang in space"): from the
+   click until the plan is on the screen, and the badges wait for it too
+   (app.js `lvArrive`, site.js `lp:wait`). Nothing is measured here, so the
+   bar sweeps instead of filling. */
+#floorwait{position:absolute; inset:0; z-index:5; pointer-events:none; opacity:0; transition:opacity .25s}
+#floorwait.on{opacity:1}
+#floorwait .bar i{width:34%; animation:waitsweep 1.2s ease-in-out infinite alternate}
+@keyframes waitsweep{from{transform:translateX(-20%)} to{transform:translateX(215%)}}
+@media (prefers-reduced-motion:reduce){ #floorwait .bar i{animation:none; width:100%; opacity:.5} }
 #boot .t, #boot .b{display:none}
 #boot:has(#booterr:not(:empty)){background:var(--navy)}
 #boot:has(#booterr:not(:empty)) .t{display:block}
